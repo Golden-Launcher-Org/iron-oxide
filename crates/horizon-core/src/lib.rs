@@ -23,5 +23,6 @@ pub mod ticks;
 
 pub mod release;
 pub mod version;
+pub mod version_spec;
 
 pub use version::VANILLA_VERSION;

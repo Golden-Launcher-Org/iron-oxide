@@ -1,4 +1,12 @@
 {
+  "minecraft_1_12_2": {
+    "version": "1.12.2",
+    "manifest_sha1": "832d95b9f40699d4961394dcf6cf549e65f15dc5",
+    "client_sha1": "0f275bc1547d01fa5f56ba34bdc87d981ee12daf",
+    "server_sha1": "886945bfb2b978778c3a0288fd7fab09d315b25f",
+    "java_major": 8,
+    "note": "first backport target; protocol 340, DataVersion 1343; jar verified from a launcher install (IRON-OXIDE-PROJECT/.minecraft)"
+  },
   "minecraft": {
     "version": "26.3",
     "manifest_sha1": "11f1aefe473eefba0af62e3286c33b692807b2eb",
