@@ -747,6 +747,71 @@ impl Launcher {
     }
 }
 
+    /// The 1.12.2 (beta) backport: downloads and prepares the version from
+    /// Mojang's servers on-device. Playing it lands with the session
+    /// integration (docs/PORT-1.12.2.md).
+    fn play_backport(&mut self, events: &ActiveEventLoop) -> Result<()> {
+        if self.exit_confirmation
+            || self.chooser.is_some()
+            || self.worker.is_some()
+            || self.session_worker.is_some()
+            || self.launch_pending_tick
+        {
+            return Ok(());
+        }
+        if horizon_client::official_install::ready_1_12_2(&self.home) {
+            self.catalog.status =
+                "Minecraft 1.12.2 (beta) installed — session support is in progress".into();
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+            return Ok(());
+        }
+        self.error = None;
+        *self
+            .install
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Default::default();
+        self.install_paused
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        self.install_cancelled
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        self.install_transfer.reset();
+        let home = self.home.clone();
+        let install = self.install.clone();
+        let paused = self.install_paused.clone();
+        let cancelled = self.install_cancelled.clone();
+        let (sender, receiver) = mpsc::channel();
+        self.worker = Some(receiver);
+        std::thread::spawn(move || {
+            let result =
+                horizon_client::official_install::install_1_12_2(&home, |update| {
+                    while paused.load(std::sync::atomic::Ordering::Relaxed)
+                        && !cancelled.load(std::sync::atomic::Ordering::Relaxed)
+                    {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    let mut current = install
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let done = if current.stage == update.stage {
+                        current.done.max(update.done)
+                    } else {
+                        update.done
+                    };
+                    *current =
+                        horizon_client::official_install::InstallProgress { done, ..update };
+                });
+            let _ = sender.send(result.map_err(|e| e.to_string()));
+        });
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+        let _ = events;
+        Ok(())
+    }
+}
+
 impl ApplicationHandler for Launcher {
     fn resumed(&mut self, events: &ActiveEventLoop) {
         self.configure_screen();

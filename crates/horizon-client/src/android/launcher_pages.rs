@@ -271,6 +271,7 @@ pub(super) enum Action {
     Page(Page),
     SettingsCat(SettingsCategory),
     Play,
+    PlayBackport,
     PauseInstall,
     CancelInstall,
     PauseCatalogDownload,
@@ -1541,6 +1542,8 @@ impl Launcher {
         } else if page == Page::Play {
             use horizon_client::official_install::InstallStage;
             let installed = horizon_client::official_install::ready(&self.home);
+            let backport_installed =
+                horizon_client::official_install::ready_1_12_2(&self.home);
             let installing = self.worker.is_some();
             let progress = *self
                 .install
@@ -1783,6 +1786,25 @@ impl Launcher {
                     );
                     self.targets.push((lead_r, Action::Play));
                     self.targets.push((trail_r, Action::Profile));
+
+                    // 1.12.2 (beta): second selectable version, downloaded
+                    // from Mojang on-device (see docs/PORT-1.12.2.md).
+                    let backport_label = if backport_installed {
+                        "Play Minecraft 1.12.2 (beta)"
+                    } else {
+                        "Download Minecraft 1.12.2 (beta)"
+                    };
+                    let (backport_r, _) = ui.m3_split_button(
+                        split_x,
+                        split_y + split_h + 10.0,
+                        split_total_w,
+                        split_h,
+                        Some(Icon::Play),
+                        backport_label,
+                        "beta",
+                        true,
+                    );
+                    self.targets.push((backport_r, Action::PlayBackport));
                 }
 
                 let hero_text_max = if narrow_play {
@@ -7895,6 +7917,7 @@ impl Launcher {
                 self.catalog.browse(&self.home);
             }
             Some(Action::Play) => self.action(events)?,
+            Some(Action::PlayBackport) => self.play_backport(events)?,
             Some(Action::WardrobeKind(cape)) => {
                 self.wardrobe.set_tab(cape);
                 self.catalog.scroll = 0.0;

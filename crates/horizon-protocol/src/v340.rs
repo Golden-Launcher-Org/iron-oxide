@@ -11,9 +11,9 @@
 //! 1.12 chunk section decode (the header parser is here).
 
 use crate::{
-    Error, Result,
+    Result,
     buf::Codec,
-    buf::{Bool, Byte, Double, Float, Int, Long, Reader, StrN, UByte, UShort, VarInt, Writer},
+    buf::{Bool, Byte, Double, Float, Int, Long, Reader, StrN, UByte, VarInt, Writer},
     frame, packet,
 };
 use std::io::{Read, Write};
