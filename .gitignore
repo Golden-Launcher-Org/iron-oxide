@@ -59,3 +59,5 @@
 
 # Local PR description draft.
 /PR_DESCRIPTION.txt
+check-client.log
+check.log
