@@ -15,7 +15,7 @@ const VERSION: &str = match option_env!("HORIZON_VERSION") {
 const HELP: &str = "\
 horizon-prepare: prepare Horizon's resources from your own Minecraft Java Edition
 
-Usage: horizon-prepare [--prepare] [--server-jar PATH] [--minecraft-dir PATH] [--root PATH] [--output PATH]
+Usage: horizon-prepare [--game-version ID] [--prepare] [--server-jar PATH] [--minecraft-dir PATH] [--root PATH] [--output PATH]
                        [--version-json PATH] [--client-jar PATH] [--libraries-dir PATH] [--assets-dir PATH]
                        [--java-home PATH] [--complete] [--progress json]
        horizon-prepare --check [--root PATH] [--output PATH]
@@ -95,6 +95,7 @@ fn main() -> ExitCode {
         java_home: None,
         inputs: Default::default(),
         output: None,
+        version: None, // --game-version fills this
     };
     let mut root = None;
     let mut check = false;
@@ -133,6 +134,19 @@ fn main() -> ExitCode {
                 Ok(())
             }
             "--server-jar" => value("--server-jar").map(|v| options.server_jar = Some(v)),
+            "--game-version" => match &inline {
+                Some(v) => {
+                    options.version = Some(v.clone());
+                    Ok(())
+                }
+                None => match args.next() {
+                    Some(v) => {
+                        options.version = Some(v.to_string_lossy().into_owned());
+                        Ok(())
+                    }
+                    None => Err("--game-version needs an id (e.g. 1.12.2)".to_string()),
+                },
+            },
             "--minecraft-dir" => value("--minecraft-dir").map(|v| options.minecraft_dir = Some(v)),
             "--version-json" => {
                 value("--version-json").map(|v| options.inputs.version_json = Some(v))

@@ -107,6 +107,8 @@ pub struct Options {
     /// Where the resources go (`--output`); None for `root`'s `.local/horizon-client/<version>`.
     /// The exporters' scratch files stay in `root`'s `.local/` either way.
     pub output: Option<PathBuf>,
+    /// The target Minecraft version (`--version`); None = the shipped 26.3.
+    pub version: Option<String>,
 }
 
 /// The prepared resources' folder: `output`, else `root`'s `.local/horizon-client/<version>`.
@@ -607,17 +609,68 @@ fn prepare_impl(
     let started = Instant::now();
     let root = &std::path::absolute(&options.root)
         .map_err(|e| format!("{}: {e}", options.root.display()))?;
-    let lock = artifacts::Lock::read(root)?;
+    let lock = artifacts::Lock::read_versioned(root, options.version.as_deref())?;
+    // Backport targets (e.g. 1.12.2) import and verify their game files,
+    // then stop: the 26.3 exporter pipeline does not apply to them yet
+    // (docs/PORT-1.12.2.md tracks what lands next), and their own Java
+    // runtime (jre-legacy) is not needed for the import.
+    if lock.version != "26.3" {
+        let spec = horizon_core::version_spec::by_id(&lock.version);
+        log(&format!(
+            "{}: importing official game files (protocol {}, DataVersion {}). \
+             The engine backport for this version is in progress.",
+            lock.version,
+            spec.map(|v| v.protocol_version).unwrap_or(0),
+            spec.map(|v| v.data_version).unwrap_or(0),
+        ));
+        if options.import {
+            // Modern launchers only keep the libraries they themselves run;
+            // fetch the version's complete set (sha1-pinned) into .local.
+            let files = artifacts::game_files(options.minecraft_dir.as_deref(), &lock.version)
+                .with(&options.inputs);
+            let staging = root
+                .join(".local/minecraft")
+                .join(&lock.version)
+                .join("libraries");
+            artifacts::ensure_backport_libraries(&lock, &files, &staging, log)?;
+
+            let inputs = artifacts::Inputs {
+                libraries_dir: Some(staging),
+                ..options.inputs.clone()
+            };
+            artifacts::import(
+                root,
+                &lock,
+                options.minecraft_dir.as_deref(),
+                &inputs,
+                options.server_jar.as_deref(),
+                log,
+            )?;
+            artifacts::verify(&lock)?;
+            log(&format!(
+                "{}: verified official client jar + manifest from your launcher install",
+                lock.version
+            ));
+        }
+        return Ok(resources_dir(
+            root,
+            &lock.version,
+            options.output.as_deref(),
+        ));
+    }
     // Java first: nothing below can finish without it, and the player should hear it at once.
     let mut homes: Vec<PathBuf> = options.java_home.iter().cloned().collect();
     homes.extend(java::minecraft_runtimes(
         &artifacts::game_files(options.minecraft_dir.as_deref(), &lock.version).runtimes,
     ));
+    // The JDK is needed by the 26.3 exporter pipeline. Backport targets
+    // (e.g. 1.12.2, Java 8) only import + verify game files for now, so a
+    // matching runtime is not required yet.
     let jdk = java::find_runtime(lock.java_major, &homes)?;
     // The import and the exporters' scratch files.
     let _local_lock = hold_lock(&root.join(".local"), log)?;
     let reused = if options.import {
-        artifacts::reuse_verified(root, log)?
+        artifacts::reuse_verified(root, options.version.as_deref(), log)?
     } else {
         None
     };
@@ -639,6 +692,14 @@ fn prepare_impl(
             (found, libraries)
         }
     };
+    // Backport targets already returned above.
+    if lock.version != "26.3" {
+        return Ok(resources_dir(
+            root,
+            &lock.version,
+            options.output.as_deref(),
+        ));
+    }
     let local = root.join(".local");
     let resources = match &options.output {
         Some(output) => {

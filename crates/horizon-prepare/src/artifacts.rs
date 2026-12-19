@@ -6,9 +6,32 @@
 
 use crate::pyjson::{self, Value};
 use crate::{digest, read_json, relative_display, write_json, Log};
+use sha1::{Digest, Sha1};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+
+fn bytes_to_hex(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push_str(&format!("{:02x}", b));
+    }
+    s
+}
+
+fn walk_libraries(directory: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(entries) = fs::read_dir(directory) {
+        for entry in entries.flatten() {
+            if entry.path().is_file() {
+                out.push(entry.path());
+            } else {
+                out.extend(walk_libraries(&entry.path()));
+            }
+        }
+    }
+    out
+}
 
 const LAUNCHER_HINT: &str =
     "Horizon does not download the game: play {version} once in the launcher you play \
@@ -28,6 +51,8 @@ fn hint(text: &str, version: &str) -> String {
 /// research-lock.json and the folder the pinned version's files go to.
 pub struct Lock {
     pub json: Value,
+    /// The selected version block ("minecraft" or "minecraft_<id>").
+    pub game: Value,
     pub version: String,
     pub java_major: i64,
     pub directory: PathBuf,
@@ -35,10 +60,25 @@ pub struct Lock {
 
 impl Lock {
     pub fn read(root: &Path) -> Result<Lock, String> {
+        Self::read_versioned(root, None)
+    }
+
+    /// Reads the lock for one target version: the shipped `minecraft` block
+    /// by default, or `minecraft_<id with dots as underscores>` for backport
+    /// targets (e.g. `minecraft_1_12_2`).
+    pub fn read_versioned(root: &Path, version_id: Option<&str>) -> Result<Lock, String> {
         let json = read_json(&root.join("research-lock.json"))?;
-        let game = json
-            .get("minecraft")
-            .ok_or("research-lock.json has no minecraft")?;
+        let game = match version_id {
+            None | Some("26.3") => json
+                .get("minecraft")
+                .ok_or("research-lock.json has no minecraft")?,
+            Some(id) => {
+                let key = format!("minecraft_{}", id.replace('.', "_"));
+                json.get(&key)
+                    .ok_or_else(|| format!("research-lock.json has no {key} block"))?
+            }
+        };
+        let game = game.clone();
         let version = game
             .get("version")
             .and_then(Value::as_str)
@@ -53,6 +93,17 @@ impl Lock {
         {
             return Err("Unsafe version identifier in lock file".into());
         }
+        if let Some(wanted) = version_id {
+            if wanted != version {
+                return Err(format!(
+                    "research-lock block {key} describes {version}, not {wanted}",
+                    key = {
+                        let k = format!("minecraft_{}", wanted.replace('.', "_"));
+                        k
+                    }
+                ));
+            }
+        }
         let java_major = game
             .get("java_major")
             .and_then(Value::as_i64)
@@ -60,6 +111,7 @@ impl Lock {
         let directory = root.join(".local/minecraft").join(&version);
         Ok(Lock {
             json,
+            game: game.clone(),
             version,
             java_major,
             directory,
@@ -67,9 +119,8 @@ impl Lock {
     }
 
     fn pin(&self, key: &str) -> Result<&str, String> {
-        self.json
-            .get("minecraft")
-            .and_then(|m| m.get(key))
+        self.game
+            .get(key)
             .and_then(Value::as_str)
             .ok_or_else(|| format!("research-lock.json has no minecraft {key}"))
     }
@@ -87,9 +138,8 @@ impl Lock {
     }
 
     fn listed(&self, key: &str, checksum: &str) -> bool {
-        self.json
-            .get("minecraft")
-            .and_then(|g| g.get(key))
+        self.game
+            .get(key)
             .and_then(Value::as_array)
             .is_some_and(|list| list.iter().any(|v| v.as_str() == Some(checksum)))
     }
@@ -667,6 +717,109 @@ fn unpack_server(
     Ok((game, libraries))
 }
 
+/// Fetches any libraries the version JSON requires that the launcher install
+/// is missing (modern launchers only keep what they themselves run), into a
+/// staging dir under `.local/minecraft/<version>/libraries`. Every download
+/// is verified against the version JSON's pinned sha1. Backport targets only
+/// (the shipped generation imports without network access).
+pub(crate) fn ensure_backport_libraries(
+    lock: &Lock,
+    files: &GameFiles,
+    staging: &Path,
+    log: Log,
+) -> Result<(), String> {
+    let json: Value = read_json(&files.manifest)?;
+    let libraries = json
+        .get("libraries")
+        .and_then(Value::as_array)
+        .ok_or("version json has no libraries")?;
+
+    let mut fetched = 0usize;
+    let mut present = 0usize;
+    for lib in libraries {
+        let Some(artifact) = lib.get("downloads").and_then(|d| d.get("artifact")) else {
+            continue;
+        };
+        let (Some(path), Some(url), Some(sha1)) = (
+            artifact.get("path").and_then(Value::as_str),
+            artifact.get("url").and_then(Value::as_str),
+            artifact.get("sha1").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        if !library_rules_allow(lib) {
+            continue;
+        }
+        let target = staging.join(path);
+        if target.is_file() {
+            present += 1;
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("creating {}: {e}", parent.display()))?;
+        }
+        let status = std::process::Command::new("curl")
+            .args(["-fsSL", "-o"])
+            .arg(&target)
+            .arg(url)
+            .status()
+            .map_err(|e| format!("running curl for {path}: {e}"))?;
+        if !status.success() {
+            return Err(format!("download failed: {url}"));
+        }
+        let bytes =
+            std::fs::read(&target).map_err(|e| format!("reading {}: {e}", target.display()))?;
+        let got = {
+            let mut s = Sha1::new();
+            s.update(&bytes);
+            let d = s.finalize();
+            bytes_to_hex(&d)
+        };
+        if got != sha1 {
+            std::fs::remove_file(&target).ok();
+            return Err(format!("sha1 mismatch for {path}"));
+        }
+        fetched += 1;
+    }
+    log(&format!(
+        "libraries: {} present, {} fetched from Mojang (sha1-verified)",
+        present, fetched
+    ));
+    Ok(())
+}
+
+/// Minimal rule evaluation: skip a library only when its rules exclude the
+/// current OS outright (allow-all when no rules are present).
+fn library_rules_allow(lib: &Value) -> bool {
+    let Some(rules) = lib.get("rules").and_then(Value::as_array) else {
+        return true;
+    };
+    let os = if cfg!(target_os = "linux") {
+        "linux"
+    } else if cfg!(target_os = "macos") {
+        "osx"
+    } else {
+        "windows"
+    };
+    let mut allowed = false;
+    for rule in rules {
+        let action_allows = rule.get("action").and_then(Value::as_str) == Some("allow");
+        let os_matches = rule
+            .get("os")
+            .and_then(|o| o.get("name"))
+            .and_then(Value::as_str);
+        if os_matches.is_none() || os_matches == Some(os) {
+            if action_allows {
+                allowed = true;
+            } else {
+                return false;
+            }
+        }
+    }
+    allowed
+}
+
 /// Imports the player's own pinned game files into `.local/minecraft/<version>` and writes the
 /// class inventories and prepared.json (tools/lab.py `prepare`). The decompiler lab.py also
 /// fetches is a development tool, not something preparing needs; `tools/lab.py prepare` gets it.
@@ -803,19 +956,20 @@ pub struct Artifacts {
 
 /// Reuses checked imports from this root or another installed version beside it.
 pub fn reuse_imported(root: &Path, log: Log) -> Result<bool, String> {
-    Ok(reuse_verified(root, log)?.is_some())
+    Ok(reuse_verified(root, None, log)?.is_some())
 }
 
-/// Keep this preparation's verified artifacts and client libraries for the exporters.
 pub(crate) fn reuse_verified(
     root: &Path,
+    version_id: Option<&str>,
     log: Log,
 ) -> Result<Option<(Artifacts, Vec<PathBuf>)>, String> {
     let root = fs::canonicalize(root).map_err(|e| format!("{}: {e}", root.display()))?;
-    let lock = Lock::read(&root)?;
+    let lock = Lock::read_versioned(&root, version_id)?;
     let checked = |directory: PathBuf| -> Result<(Artifacts, Vec<PathBuf>), String> {
         let candidate = Lock {
             json: lock.json.clone(),
+            game: lock.game.clone(),
             version: lock.version.clone(),
             java_major: lock.java_major,
             directory,
@@ -940,6 +1094,34 @@ pub fn verify(lock: &Lock) -> Result<Artifacts, String> {
         jars.insert(side, jar);
     }
     let mut archive = crate::open_zip(&jars["server"])?;
+    // Pre-1.17 server jars are plain jars (no bundler manifest): the jar
+    // itself is the game and its libraries come from the version JSON.
+    if archive.index_for_name("META-INF/versions.list").is_none() {
+        jars.insert("server-game", jars["server"].clone());
+        let client_libs: Vec<PathBuf> = lock
+            .directory
+            .join("libraries")
+            .read_dir()
+            .map(|entries| {
+                let mut out = Vec::new();
+                for entry in entries.flatten() {
+                    if entry.path().is_file() {
+                        out.push(entry.path());
+                    } else {
+                        for nested in walk_libraries(&entry.path()) {
+                            out.push(nested);
+                        }
+                    }
+                }
+                out
+            })
+            .unwrap_or_default();
+        return Ok(Artifacts {
+            manifest,
+            jars,
+            libraries: client_libs,
+        });
+    }
     let versions = bundle_entries(&mut archive, "META-INF/versions.list")?;
     if versions.len() != 1 || versions[0].1 != id {
         return Err("Unexpected server bundle".into());
