@@ -40,6 +40,17 @@ flat world): our Rust client performed a **full working session** — status
 ping (exact server JSON), login, Join Game, teleport confirm, 60+ chunks
 decoded, keep-alives, chat — with the server log showing a clean session.
 
+## On-device install (launcher downloads from Mojang)
+
+`crates/horizon-client/src/official_install.rs` gains the 1.12.2 (beta)
+install path: pins from `research-lock.json` `minecraft_1_12_2`, Mojang
+catalog lookup for 1.12.2, the version's own asset index (id "1.12") and
+objects, and **engine tables embedded from `data/1.12.2/`** (facts.json,
+block-tags.json, meta-map.json — dumped from the official client jar; no
+Mojang files are bundled). Textures and sounds download from Mojang's
+servers on-device, exactly like the shipped generation. `ready_1_12_2()`
+reports completion; the launcher wiring is next.
+
 ## Next (in order)
 
 1. Wire the v340 connection into the launcher's play flow behind

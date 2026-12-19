@@ -773,3 +773,199 @@ mod tests {
         }
     }
 }
+
+// --- 1.12.2 backport install (beta) -------------------------------------
+//
+// The same pipeline as the shipped generation, parameterized for the
+// backport: pins from research-lock's minecraft_1_12_2 block, Mojang's
+// catalog entry for 1.12.2, the version's own asset index (id "1.12") and
+// engine tables embedded from data/1.12.2 (block-state registry dumped from
+// the official client jar by reflection; no Mojang files are bundled — the
+// textures and sounds download from Mojang's servers on-device).
+
+const BACKPORT_LOCK_KEY: &str = "minecraft_1_12_2";
+const BACKPORT_VERSION: &str = "1.12.2";
+const BACKPORT_FACTS: &str = include_str!("../../../data/1.12.2/facts.json");
+const BACKPORT_TAGS: &str = include_str!("../../../data/1.12.2/block-tags.json");
+const BACKPORT_META_MAP: &str = include_str!("../../../data/1.12.2/meta-map.json");
+
+/// Is the 1.12.2 (beta) resources installation complete?
+pub fn ready_1_12_2(home: &Path) -> bool {
+    ready_for(home, BACKPORT_VERSION)
+}
+
+fn ready_for(home: &Path, version: &str) -> bool {
+    let root = home.join(".local/horizon-client").join(version);
+    crate::resource_install::ready(home)
+        && root.join("android-downloads-v2.json").is_file()
+        && root.join("facts.json").is_file()
+}
+
+/// Downloads and prepares Minecraft 1.12.2 (beta) from Mojang's servers.
+pub fn install_1_12_2(home: &Path, progress: impl Fn(u64, u64) + Sync) -> Result<()> {
+    install_1_12_2_with_progress(home, |p| {
+        if p.stage == InstallStage::Download {
+            progress(p.done, p.total)
+        }
+    })
+}
+
+pub fn install_1_12_2_with_progress(
+    home: &Path,
+    progress: impl Fn(InstallProgress) + Sync,
+) -> Result<()> {
+    let _guard = INSTALLATION.lock().unwrap_or_else(|e| e.into_inner());
+    let report = |stage, done, total| progress(InstallProgress { stage, done, total });
+    report(InstallStage::Metadata, 0, 0);
+    let version = BACKPORT_VERSION;
+    let cache = download_cache(home);
+    fs::create_dir_all(&cache)?;
+    let pins: Value = serde_json::from_str(LOCK)?;
+    let pins = &pins[BACKPORT_LOCK_KEY];
+    let catalog = json(CATALOG)?;
+    let entry = catalog["versions"]
+        .as_array()
+        .and_then(|vs| vs.iter().find(|v| v["id"] == version))
+        .ok_or("Minecraft 1.12.2 is not listed by Mojang")?;
+    let checksum = entry["sha1"].as_str().ok_or("Missing version metadata hash")?;
+    let manifest_url = entry["url"].as_str().ok_or("Missing version metadata URL")?;
+    official_url(manifest_url)?;
+    let bytes = metadata_bytes(manifest_url)?;
+    let manifest = validate_manifest(&bytes, checksum, version, pins)?;
+    let index = Download::from(&manifest["assetIndex"], cache.join("asset-index-1.12.2.json"))?;
+    index.get()?;
+    let index: Value = serde_json::from_reader(index.open()?)?;
+    let objects = index["objects"].as_object().ok_or("Missing asset objects")?;
+    let client = Download::from(&manifest["downloads"]["client"], cache.join("client-1.12.2.jar"))?;
+    let mut files = vec![client];
+    let mut assets = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (name, object) in objects {
+        if !cfg!(feature = "audio")
+            && (name.starts_with("minecraft/sounds/") || name == "minecraft/sounds.json")
+        {
+            continue;
+        }
+        relative(name)?;
+        let checksum = object["hash"].as_str().ok_or("Missing asset hash")?;
+        if checksum.len() != 40 || !checksum.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err("Invalid asset hash".into());
+        }
+        let path = cache.join("objects-1.12.2").join(checksum);
+        assets.push((name, path.clone()));
+        if seen.insert(checksum) {
+            files.push(Download::from(&serde_json::json!({"url":format!("https://resources.download.minecraft.net/{}/{checksum}", &checksum[..2]), "sha1":checksum, "size":object["size"]}), path)?);
+        }
+    }
+    let total: u64 = files.iter().map(|f| f.size).sum();
+    report(InstallStage::Download, 0, total);
+    let next = AtomicUsize::new(0);
+    let done = AtomicU64::new(0);
+    let error = Mutex::new(None);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                loop {
+                    if error.lock().unwrap().is_some() {
+                        break;
+                    }
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(file) = files.get(i) else { break };
+                    if let Err(e) = file.get() {
+                        *error.lock().unwrap() = Some(e.to_string());
+                        break;
+                    }
+                    report(
+                        InstallStage::Download,
+                        done.fetch_add(file.size, Ordering::Relaxed) + file.size,
+                        total,
+                    );
+                }
+            });
+        }
+    });
+    if let Some(error) = error.into_inner().unwrap() {
+        return Err(error.into());
+    }
+
+    let versions = home.join(".local/horizon-client");
+    fs::create_dir_all(&versions)?;
+    let stage = versions.join("official-1.12.2.partial");
+    if stage.exists() {
+        fs::remove_dir_all(&stage)?;
+    }
+    fs::create_dir(&stage)?;
+    let result = (|| -> Result<()> {
+        report(InstallStage::Extract, 0, 0);
+        let mut zip = zip::ZipArchive::new(files[0].open()?)?;
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i)?;
+            let name = entry.name()?;
+            if !(name.starts_with("assets/") || name.starts_with("data/")) || entry.is_dir() {
+                continue;
+            }
+            let name = entry.enclosed_name().ok_or("Unsafe client resource path")?;
+            if entry.is_symlink() {
+                return Err("Symlink in client resources".into());
+            }
+            let path = stage.join(name);
+            fs::create_dir_all(path.parent().ok_or("Missing resource parent")?)?;
+            std::io::copy(&mut entry, &mut fs::File::create(path)?)?;
+        }
+        let downloads: std::collections::HashMap<_, _> =
+            files.iter().map(|file| (file.path.as_path(), file)).collect();
+        for (name, from) in assets {
+            let path = stage.join("assets").join(relative(name)?);
+            fs::create_dir_all(path.parent().ok_or("Missing asset parent")?)?;
+            let input = downloads
+                .get(from.as_path())
+                .ok_or("Missing asset download metadata")?;
+            std::io::copy(&mut input.open()?, &mut fs::File::create(&path)?)
+                .map_err(|error| format!("Could not prepare Minecraft asset {name}: {error}"))?;
+        }
+        // Engine tables for the 1.12.2 backport: embedded, generated from the
+        // official client jar by reflection (no Mojang files bundled).
+        fs::write(stage.join("facts.json"), BACKPORT_FACTS)?;
+        fs::write(stage.join("block-tags.json"), BACKPORT_TAGS)?;
+        fs::write(stage.join("meta-map.json"), BACKPORT_META_MAP)?;
+        fs::write(
+            stage.join("horizon-resources.json"),
+            format!(
+                "{{\"schema\":7,\"minecraft\":\"1.12.2\",\"data_version\":1343,\
+                 \"origin\":{{\"minecraft\":\"1.12.2\",\"note\":\"1.12.2 backport\"}}}}"
+            ),
+        )?;
+        report(InstallStage::WorldData, 0, 0);
+        crate::android_resources::rebuild(&stage)?;
+        report(InstallStage::Controls, 0, 0);
+        report(InstallStage::Finalize, 0, 0);
+        fs::write(stage.join("android-downloads-v2.json"), b"{\"schema\":2}")?;
+        fs::write(stage.join("asset-index.json"), serde_json::to_vec(&index)?)
+            .map_err(|error| format!("Could not save prepared asset index: {error}"))?;
+        let destination = versions.join(version);
+        let backup = versions.join(format!("{version}.previous"));
+        if backup.exists() && !destination.exists() {
+            fs::rename(&backup, &destination)?;
+        }
+        if backup.exists() {
+            fs::remove_dir_all(&backup)?;
+        }
+        if destination.exists() {
+            fs::rename(&destination, &backup)?;
+        }
+        if let Err(error) = fs::rename(&stage, &destination) {
+            if backup.exists() {
+                let _ = fs::rename(&backup, &destination);
+            }
+            return Err(format!("Could not activate prepared Minecraft resources: {error}").into());
+        }
+        if backup.exists() {
+            let _ = fs::remove_dir_all(&backup);
+        }
+        Ok(())
+    })();
+    if stage.exists() {
+        let _ = fs::remove_dir_all(&stage);
+    }
+    result
+}
