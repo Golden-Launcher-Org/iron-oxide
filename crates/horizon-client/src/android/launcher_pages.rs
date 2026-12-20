@@ -1640,65 +1640,8 @@ impl Launcher {
                     ((total_avail_h - notice_h - v_gap) * 0.44).clamp(96.0, 140.0)
                 };
                 let notice_y = card_y + hero_h + v_gap;
-                let bento_y = notice_y + notice_h + v_gap;
-                let bento_h = (total_avail_h - hero_h - notice_h - v_gap * 2.0).max(94.0);
-
-                // Mandatory Archive & Migration Notice: Horizon Android -> Diamond Launcher + Discord CTA
-                ui.rounded(content_x, notice_y, content_w, notice_h, 8.0, mc_diamond_soft());
-                ui.stroke_rounded(content_x, notice_y, content_w, notice_h, 8.0, 2.0, mc_diamond_accent());
-                let (disc_r, text_w) = if narrow_play {
-                    (
-                        [content_x + 12.0, notice_y + 42.0, (content_w - 24.0).max(96.0), 38.0],
-                        (content_w - 24.0).max(80.0),
-                    )
-                } else {
-                    let disc_w = (content_w * 0.30).clamp(112.0, 140.0);
-                    (
-                        [
-                            content_x + content_w - disc_w - 8.0,
-                            notice_y + 5.0,
-                            disc_w,
-                            notice_h - 10.0,
-                        ],
-                        (content_w - disc_w - 28.0).max(80.0),
-                    )
-                };
-                ui.text_clipped(
-                    Face::SemiBold,
-                    if compact { 11.2 } else { 12.2 },
-                    content_x + 12.0,
-                    notice_y + 6.0,
-                    text_w,
-                    mc_diamond_accent(),
-                    "ARCHIVING SOON • MOVING TO DIAMOND LAUNCHER",
-                );
-                ui.text_clipped(
-                    Face::Regular,
-                    if compact { 10.8 } else { 11.4 },
-                    content_x + 12.0,
-                    notice_y + 23.0,
-                    text_w,
-                    my3_text(),
-                    "Horizon Android will soon be archived and replaced by Diamond Launcher.",
-                );
-                ui.rounded(disc_r[0], disc_r[1], disc_r[2], disc_r[3], 6.0, my3_accent());
-                ui.stroke_rounded(
-                    disc_r[0],
-                    disc_r[1],
-                    disc_r[2],
-                    disc_r[3],
-                    6.0,
-                    2.0,
-                    color::with_alpha(my3_text(), 0.25),
-                );
-                ui.centered_fit(
-                    Face::SemiBold,
-                    12.0,
-                    disc_r,
-                    my3_on_accent(),
-                    "Join Discord",
-                );
-                self.targets.push((disc_r, Action::Discord));
+                let bento_y = notice_y;
+                let bento_h = (total_avail_h - hero_h - v_gap * 2.0).max(94.0);
 
                 // 1. Obsidian Minecraft Hero Banner Card with crisp 2px pixel frame & Split Button CTA
                 ui.m3_tonal_card(content_x, card_y, content_w, hero_h, 18.0, true);
