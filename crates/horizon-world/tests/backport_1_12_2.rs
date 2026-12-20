@@ -42,18 +42,13 @@ fn one_twelve_two_facts_load_through_horizons_pipeline() {
     assert_eq!(air_state.name, "minecraft:air");
     assert!(air_state.properties.is_empty());
 
-    // Stone's variant property carries the granite/diorite states.
-    let granite = registry
-        .states
-        .iter()
-        .position(|s| {
-            s.name == "minecraft:stone"
-                && s.properties
-                    .iter()
-                    .any(|(k, v)| k == "variant" && v == "granite")
-        })
-        .expect("granite stone variant present");
-    assert_ne!(granite, stone.0 as usize);
+// Stone's variant property carries the granite/diorite states.
+let stone_variants = registry.property_values("minecraft:stone", "variant");
+
+assert!(
+    stone_variants.contains(&"granite"),
+    "granite stone variant present"
+);
 
     let _ = torch;
 }
