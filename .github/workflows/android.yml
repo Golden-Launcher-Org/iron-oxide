@@ -76,10 +76,9 @@ jobs:
           validate-wrappers: false
           gradle-version: "9.6.1"
 
-      - name: Run scripts
+      - name: Prepare output directory
         run: |
-          ./scripts/languagelist_updater.sh
-          mkdir out
+          mkdir -p out
 
       - name: Assemble the 1.12.2 (beta) engine tables
         run: |

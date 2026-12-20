@@ -747,6 +747,7 @@ impl Launcher {
     }
 }
 
+impl Launcher {
     /// The 1.12.2 (beta) backport: downloads and prepares the version from
     /// Mojang's servers on-device. Playing it lands with the session
     /// integration (docs/PORT-1.12.2.md).
@@ -784,24 +785,22 @@ impl Launcher {
         let (sender, receiver) = mpsc::channel();
         self.worker = Some(receiver);
         std::thread::spawn(move || {
-            let result =
-                horizon_client::official_install::install_1_12_2(&home, |update| {
-                    while paused.load(std::sync::atomic::Ordering::Relaxed)
-                        && !cancelled.load(std::sync::atomic::Ordering::Relaxed)
-                    {
-                        std::thread::sleep(Duration::from_millis(50));
-                    }
-                    let mut current = install
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let done = if current.stage == update.stage {
-                        current.done.max(update.done)
-                    } else {
-                        update.done
-                    };
-                    *current =
-                        horizon_client::official_install::InstallProgress { done, ..update };
-                });
+            let result = horizon_client::official_install::install_1_12_2(&home, |update| {
+                while paused.load(std::sync::atomic::Ordering::Relaxed)
+                    && !cancelled.load(std::sync::atomic::Ordering::Relaxed)
+                {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                let mut current = install
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let done = if current.stage == update.stage {
+                    current.done.max(update.done)
+                } else {
+                    update.done
+                };
+                *current = horizon_client::official_install::InstallProgress { done, ..update };
+            });
             let _ = sender.send(result.map_err(|e| e.to_string()));
         });
         if let Some(window) = &self.window {
