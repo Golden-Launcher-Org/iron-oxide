@@ -745,7 +745,6 @@ impl Launcher {
         }
         Ok(())
     }
-}
 
     /// The 1.12.2 (beta) backport: downloads and prepares the version from
     /// Mojang's servers on-device. Playing it lands with the session
