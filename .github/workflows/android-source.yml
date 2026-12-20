@@ -83,7 +83,7 @@ jobs:
       - name: Check Android Rust code without building an APK
         run: python3 tools/android_build.py --abi "${{ matrix.abi }}" --check --public --sdk "$ANDROID_HOME" --java-home "$JAVA_HOME_17_X64" --ndk-version 28.2.13676358 --build-tools-version 35.0.0
   apk:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_apk
+    if: github.event_name != 'workflow_dispatch' || inputs.build_apk
     needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 120
