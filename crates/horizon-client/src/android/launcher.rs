@@ -784,7 +784,7 @@ impl Launcher {
         self.worker = Some(receiver);
         std::thread::spawn(move || {
             let result =
-                horizon_client::official_install::install_1_12_2(&home, |update| {
+    horizon_client::official_install::install_1_12_2_with_progress(&home, |update| {
                     while paused.load(std::sync::atomic::Ordering::Relaxed)
                         && !cancelled.load(std::sync::atomic::Ordering::Relaxed)
                     {
