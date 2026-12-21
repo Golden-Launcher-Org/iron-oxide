@@ -20763,7 +20763,11 @@ impl Loading {
         {
             return Ok(());
         }
-        let _ = previous.device.poll(wgpu::PollType::wait_indefinitely());
+        // Device-loss-safe: a Mali driver reset must not panic the app here.
+        let _ = horizon_client::device_poll_safe::poll_device(
+            &previous.device,
+            wgpu::PollType::wait_indefinitely(),
+        );
         let gui = self.gui.as_ref().ok_or("missing menu bundle")?;
         let window = self.window.clone().ok_or("window closed")?;
         let context = previous.background_context();
@@ -20800,7 +20804,10 @@ impl Loading {
                     ))
                     .map_err(|error| error.to_string());
                     if let Ok(r) = &result {
-                        let _ = r.device.poll(wgpu::PollType::wait_indefinitely());
+                        let _ = horizon_client::device_poll_safe::poll_device(
+                            &r.device,
+                            wgpu::PollType::wait_indefinitely(),
+                        );
                     }
                     log::info!(
                         "Horizon: background renderer prepared in {} ms",

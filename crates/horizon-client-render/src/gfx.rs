@@ -4410,7 +4410,7 @@ impl Renderer {
         if previous.suspended {
             return Err("cannot attach a renderer while the window is suspended".into());
         }
-        let _ = previous.device.poll(wgpu::PollType::wait_indefinitely());
+        let _ = crate::device_poll_safe::poll_device(&previous.device, wgpu::PollType::wait_indefinitely());
         previous.in_flight.clear();
         previous.release_surface();
         self.surface = previous
@@ -4443,7 +4443,7 @@ impl Renderer {
     pub fn suspend_surface(&mut self) {
         self.suspended = true;
         self.in_flight.clear();
-        let _ = self.device.poll(wgpu::PollType::Poll);
+        let _ = crate::device_poll_safe::poll_device(&self.device, wgpu::PollType::Poll);
         self.surface = None;
         self.spare_surface
             .get_mut()
@@ -4928,7 +4928,7 @@ impl Renderer {
         self.emission_stats = emission_stats;
         self.arena.prewarm(&self.device);
         self.queue.submit([]);
-        let _ = self.device.poll(wgpu::PollType::Poll);
+        let _ = crate::device_poll_safe::poll_device(&self.device, wgpu::PollType::Poll);
         Ok(())
     }
     /// The world's depth, which occlusion culling's test and post effects may read.
@@ -6454,7 +6454,18 @@ impl Renderer {
         }
         #[cfg(target_os = "android")]
         {
-            let _ = self.device.poll(wgpu::PollType::Poll);
+            // Device-loss-safe polls: a Mali-G57/Unisoc driver reset must
+            // suspend the renderer, not kill the app (crash log:
+            // wgpu "Parent device is lost" in Device::poll).
+            use crate::device_poll_safe::{poll_device, PollOutcome};
+            if matches!(
+                poll_device(&self.device, wgpu::PollType::Poll),
+                PollOutcome::DeviceLost
+            ) {
+                log::warn!("GPU device lost during frame poll: suspending the renderer");
+                self.suspended = true;
+                return Ok(false);
+            }
             let max_in_flight = if self.pack_post.as_ref().is_some_and(|p| p.1.is_some())
                 || self.native.is_some()
             {
@@ -6463,11 +6474,23 @@ impl Renderer {
                 2
             };
             while self.in_flight.len() > max_in_flight {
-                let index = self.in_flight.pop_front();
-                let _ = self.device.poll(wgpu::PollType::Wait {
-                    submission_index: index,
-                    timeout: Some(std::time::Duration::from_millis(8)),
-                });
+                let Some(index) = self.in_flight.pop_front() else {
+                    break;
+                };
+                if matches!(
+                    poll_device(
+                        &self.device,
+                        wgpu::PollType::Wait {
+                            submission_index: index,
+                            timeout: Some(std::time::Duration::from_millis(8)),
+                        },
+                    ),
+                    PollOutcome::DeviceLost
+                ) {
+                    log::warn!("GPU device lost waiting for the frame: suspending");
+                    self.suspended = true;
+                    return Ok(false);
+                }
             }
         }
         let started = Instant::now();
@@ -9551,10 +9574,20 @@ impl Renderer {
     pub fn wait_in_flight(&mut self) {
         while self.in_flight.len() > 2 {
             let index = self.in_flight.pop_front();
-            let _ = self.device.poll(wgpu::PollType::Wait {
-                submission_index: index,
-                timeout: Some(std::time::Duration::from_secs(5)),
-            });
+            if matches!(
+                crate::device_poll_safe::poll_device(
+                    &self.device,
+                    wgpu::PollType::Wait {
+                        submission_index: index,
+                        timeout: Some(std::time::Duration::from_secs(5)),
+                    },
+                ),
+                crate::device_poll_safe::PollOutcome::DeviceLost
+            ) {
+                log::warn!("GPU device lost waiting in flight: suspending");
+                self.suspended = true;
+                return;
+            }
         }
     }
     /// Take a screenshot request: queue the frame's copy, or report why the
