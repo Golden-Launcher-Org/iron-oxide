@@ -185,6 +185,15 @@ pub fn clientbound_26(id: i32, payload: &[u8]) -> Option<play::Clientbound> {
                 reason: json_to_tag(&serde_json::from_str(&d.reason).ok()?),
             })
         }
+        clientbound::BLOCK_CHANGE => {
+            let b = v340::BlockChange::read(&mut r).ok()?;
+            let state = (b.block >> 4) as u16;
+            let meta = (b.block & 0xF) as u16;
+            play::Clientbound::BlockUpdate(play::BlockUpdate {
+                pos: pos_from_long(b.position),
+                state: backport().block_state(state, meta) as i32,
+            })
+        }
         _ => return None,
     })
 }
@@ -319,9 +328,43 @@ pub fn serverbound_340(packet: &play::Serverbound) -> Option<Vec<u8>> {
                 &mut w,
             );
         }
+        play::Serverbound::PlayerAction(a) => {
+            // The dig actions map 1:1 onto 1.12.2's statuses; the destroy
+            // sequence number is a modern concept and is dropped. Placement
+            // (UseItemOn) needs the held stack and lands with inventory.
+            let status = match a.action {
+                0..=6 => a.action as i8,
+                _ => return None,
+            };
+            w.varint(out::PLAYER_DIGGING);
+            v340::PlayerDigging::write(
+                &v340::PlayerDigging {
+                    status,
+                    position: pos_long(&a.pos),
+                    face: a.direction as i8,
+                },
+                &mut w,
+            );
+        }
         _ => return None,
     }
     Some(w.data)
+}
+
+/// A block position as 1.12.2 packs one: x (26 bits) | z (26) | y (12).
+pub fn pos_long(pos: &[i32; 3]) -> i64 {
+    ((pos[0] as i64 & 0x3FF_FFFF) << 38)
+        | ((pos[2] as i64 & 0x3FF_FFFF) << 12)
+        | (pos[1] as i64 & 0xFFF)
+}
+
+/// The inverse of [`pos_long`].
+pub fn pos_from_long(packed: i64) -> [i32; 3] {
+    [
+        (packed >> 38) as i32,
+        ((packed << 52) >> 52) as i32,
+        ((packed << 26) >> 38) as i32,
+    ]
 }
 
 /// A 1.12.2 text component JSON → the 26.3 component NBT. The formats are
@@ -501,6 +544,50 @@ mod tests {
         assert!(
             serverbound_340(&play::Serverbound::ClientTickEnd(crate::packets::Empty)).is_none()
         );
+    }
+
+    #[test]
+    fn block_change_flattens_through_the_table() {
+        // 1.12.2 wool at (16, 70, -17): packed position, id<<4 | meta.
+        let mut w = Writer::new();
+        v340::BlockChange::write(
+            &v340::BlockChange {
+                position: pos_long(&[16, 70, -17]),
+                block: (35 << 4) | 14, // red wool
+            },
+            &mut w,
+        );
+        let Some(play::Clientbound::BlockUpdate(p)) =
+            clientbound_26(clientbound::BLOCK_CHANGE, &w.data)
+        else {
+            panic!("block change must translate");
+        };
+        assert_eq!(p.pos, [16, 70, -17]);
+        assert_eq!(p.state, backport().block_state(35, 14) as i32);
+    }
+
+    #[test]
+    fn digging_actions_pack_1_12_2_bodies() {
+        let action = play::Serverbound::PlayerAction(play::PlayerAction {
+            action: 0, // start destroying
+            pos: [16, 70, -17],
+            direction: 1, // up
+            sequence: 42, // dropped: a modern concept
+        });
+        let body = serverbound_340(&action).unwrap();
+        let mut r = Reader::new(&body);
+        assert_eq!(r.varint().unwrap(), v340::serverbound::PLAYER_DIGGING);
+        let back = v340::PlayerDigging::read(&mut r).unwrap();
+        assert_eq!(back.status, 0);
+        assert_eq!(back.face, 1);
+        assert_eq!(pos_from_long(back.position), [16, 70, -17]);
+    }
+
+    #[test]
+    fn position_packing_round_trips() {
+        for pos in [[0, 0, 0], [16, 70, -17], [-1_048_576, 2_031, 1_048_575]] {
+            assert_eq!(pos_from_long(pos_long(&pos)), pos);
+        }
     }
 
     #[test]

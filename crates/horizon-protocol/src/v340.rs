@@ -31,6 +31,7 @@ pub mod serverbound {
     pub const PLAYER_POSITION: i32 = 0x0D;
     pub const PLAYER_POSITION_LOOK: i32 = 0x0E;
     pub const PLAYER_LOOK: i32 = 0x0F;
+    pub const PLAYER_DIGGING: i32 = 0x13;
 }
 
 /// Clientbound packet ids (Play, protocol 340).
@@ -41,6 +42,7 @@ pub mod clientbound {
     pub const CHUNK_DATA: i32 = 0x20;
     pub const JOIN_GAME: i32 = 0x23;
     pub const POSITION_LOOK: i32 = 0x2F;
+    pub const BLOCK_CHANGE: i32 = 0x0B;
     pub const TIME_UPDATE: i32 = 0x47;
 }
 
@@ -128,6 +130,23 @@ packet!(
     /// Serverbound Teleport Confirm (1.12.2's echo of 0x2F's teleport id).
     TeleportConfirm {
         teleport_id: i32 => VarInt,
+    }
+);
+
+packet!(
+    /// Clientbound Block Change: a packed position and `id<<4 | meta`.
+    BlockChange {
+        position: i64 => Long,
+        block: i32 => VarInt,
+    }
+);
+
+packet!(
+    /// Serverbound Player Digging (start/cancel/finish, drop, release, swap).
+    PlayerDigging {
+        status: i8 => Byte,
+        position: i64 => Long,
+        face: i8 => Byte,
     }
 );
 
