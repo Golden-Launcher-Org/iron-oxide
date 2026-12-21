@@ -68,7 +68,32 @@ server's world, walking, seeing the terrain.
 * `crates/horizon-protocol/src/v340.rs` — protocol 340 packets + offline
   login + compression, differentially verified against the official server
   jar (status ping, login, Join Game, 60+ chunks, keep-alive session).
+* `crates/horizon-protocol/src/v340_bridge.rs` — **milestone 2**: protocol-340
+  packets translated into the 26.3 `play::Clientbound` variants the
+  multiplayer path consumes (Join Game → Login + a synthetic registry set
+  with 0..255 dimensions, Chunk Data → LevelChunkWithLight through the
+  flattening table with the packet's own light, Position/Look, chat JSON →
+  component tags, Time Update → SetTime), and 26.3 serverbound packets back
+  onto the 1.12.2 wire (keep-alive, chat, movement). Teleport acknowledges
+  are answered inline by the network thread.
+* `crates/horizon-client/src/net.rs` — `Session::connect_1_12_2`: the same
+  session shape (network thread, shared writer, configuration gate) speaking
+  protocol 340; `Session.send` rides the bridge when the session is 340.
+* The launcher's 1.12.2 entry launches the game with
+  `HORIZON_SESSION_PROTOCOL=340` (cleared again on return), which
+  `remote.rs`'s join flow routes to `connect_1_12_2`.
 * `data/1.12.2/` — the 1.12.2 block-state registry (5,481 states, 254
-  blocks), meta map, block tags, all dumped from the official client jar.
-* `docs/SESSION-2-CRASH-REPORT.md` — the Infinix investigation with the
-  exact evidence to collect from the device.
+  blocks), meta map, block tags, all dumped from the official client jar;
+  `flattening.json` maps every network state to a 26.3 block state.
+* `docs/SESSION-2-CRASH-REPORT.md` — the Infinix investigation, resolved:
+  wgpu `Device::poll` panics on a lost Mali-G57 device; the renderer's polls
+  are device-loss-safe now (`device_poll_safe.rs`).
+
+### Next
+
+* Milestone 3: entity spawns, block entities and sounds still show nothing —
+  the world renders from chunk packets alone. Verify on a real 1.12.2 server
+  through a CI APK, then extend the bridge as gaps appear.
+* Milestone 4: movement — the game already sends `MovePlayerPos*` through the
+  bridge (mapped to 1.12.2 0x0D/0x0E/0x0F); verify the server accepts the
+  position stream (no rubber-banding) and tune the 1.12 physics constants.

@@ -818,30 +818,41 @@ impl Game<'_> {
             }
             None => {
                 self.extras_connecting(address, name, lan);
-                match cookies {
-                    Some(cookies) => Session::connect_transferred(
-                        address,
-                        name,
-                        auth.clone(),
-                        info.clone(),
-                        lang.clone(),
-                        cookies,
-                        root.clone(),
-                    ),
-                    None => {
-                        let connect = if lan {
-                            Session::connect_lan
-                        } else {
-                            Session::connect
-                        };
-                        connect(
+                // The 1.12.2 backport session: offline login on protocol 340
+                // (HORIZON_SESSION_PROTOCOL=340, set by the launcher's
+                // backport entry).
+                if !lan
+                    && cookies.is_none()
+                    && std::env::var_os("HORIZON_SESSION_PROTOCOL")
+                        .is_some_and(|v| v == "340")
+                {
+                    Session::connect_1_12_2(address, name, lang.clone())
+                } else {
+                    match cookies {
+                        Some(cookies) => Session::connect_transferred(
                             address,
                             name,
                             auth.clone(),
                             info.clone(),
                             lang.clone(),
+                            cookies,
                             root.clone(),
-                        )
+                        ),
+                        None => {
+                            let connect = if lan {
+                                Session::connect_lan
+                            } else {
+                                Session::connect
+                            };
+                            connect(
+                                address,
+                                name,
+                                auth.clone(),
+                                info.clone(),
+                                lang.clone(),
+                                root.clone(),
+                            )
+                        }
                     }
                 }
             }

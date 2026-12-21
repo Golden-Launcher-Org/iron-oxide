@@ -321,6 +321,9 @@ impl Launcher {
         crate::game::android_reset_bundled_mods();
         crate::document_store::set_game_active(false);
         crate::performance::stop();
+        // A 1.12.2 backport session must not leak into the next launch.
+        // SAFETY: single-threaded here (the game thread has exited).
+        unsafe { std::env::remove_var("HORIZON_SESSION_PROTOCOL") };
         let _ = crate::platform::capture_mouse(false);
         crate::platform::hide();
         horizon_client::auth::clear_current();
@@ -765,12 +768,13 @@ impl Launcher {
             return Ok(());
         }
         if horizon_client::official_install::ready_1_12_2(&self.home) {
-            self.catalog.status =
-                "Minecraft 1.12.2 (beta) installed — session support is in progress".into();
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
-            return Ok(());
+            // Launch the game in the 1.12.2 session mode: the network
+            // connection speaks protocol 340 through the backport bridge,
+            // while the 26.3 assets still render the world.
+            // SAFETY: single-threaded here (no worker threads out), and the
+            // variable is read once by the game process itself.
+            unsafe { std::env::set_var("HORIZON_SESSION_PROTOCOL", "340") };
+            return self.action(events);
         }
         self.error = None;
         *self
