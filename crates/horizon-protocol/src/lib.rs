@@ -23,6 +23,7 @@ pub mod secure_chat;
 pub mod servers;
 pub mod text;
 pub mod v340;
+pub mod v340_bridge;
 pub mod v340_world;
 
 /// SharedConstants.getProtocolVersion().

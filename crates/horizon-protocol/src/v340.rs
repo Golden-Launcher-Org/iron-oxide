@@ -29,6 +29,8 @@ pub mod serverbound {
     pub const CLIENT_SETTINGS: i32 = 0x04;
     pub const KEEP_ALIVE: i32 = 0x0B;
     pub const PLAYER_POSITION: i32 = 0x0D;
+    pub const PLAYER_POSITION_LOOK: i32 = 0x0E;
+    pub const PLAYER_LOOK: i32 = 0x0F;
 }
 
 /// Clientbound packet ids (Play, protocol 340).
@@ -148,6 +150,27 @@ packet!(
         x: f64 => Double,
         y: f64 => Double,
         z: f64 => Double,
+        on_ground: bool => Bool,
+    }
+);
+
+packet!(
+    /// Serverbound Player Position And Look (feet, rotation + on-ground).
+    PlayerPosLookOut {
+        x: f64 => Double,
+        y: f64 => Double,
+        z: f64 => Double,
+        yaw: f32 => Float,
+        pitch: f32 => Float,
+        on_ground: bool => Bool,
+    }
+);
+
+packet!(
+    /// Serverbound Player Look (rotation + on-ground only).
+    PlayerLookOut {
+        yaw: f32 => Float,
+        pitch: f32 => Float,
         on_ground: bool => Bool,
     }
 );
@@ -274,7 +297,9 @@ pub struct Connection {
     login_success: Option<LoginSuccess>,
 }
 
-fn intention_body(addr: &str, intent: i32) -> Vec<u8> {
+/// The Handshake packet body (id + protocol 340 + address + port + intent),
+/// as the shared framing layer expects it.
+pub fn intention_body(addr: &str, intent: i32) -> Vec<u8> {
     let mut w = Writer::new();
     w.varint(0x00); // Handshake packet id
     w.varint(PROTOCOL_VERSION);

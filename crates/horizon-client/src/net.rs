@@ -108,6 +108,9 @@ pub struct Session {
     pub cookies: Cookies,
     /// HORIZON_NET_DEBUG=1 logs every packet sent from the game thread.
     debug: bool,
+    /// This session speaks protocol 340 (Minecraft 1.12.2) through the
+    /// backport bridge instead of the modern protocol.
+    v340: bool,
 }
 impl Session {
     /// Start connecting in the background, as `auth`'s account when there is one.
@@ -244,6 +247,56 @@ impl Session {
             counters,
             cookies,
             debug,
+            v340: false,
+        }
+    }
+    /// A protocol-340 (Minecraft 1.12.2) session: offline-mode login on the
+    /// old wire, then the backport bridge translates it into the same event
+    /// stream the modern client consumes. `connect`, for the backport.
+    pub fn connect_1_12_2(address: &str, name: &str, lang: Arc<Language>) -> Self {
+        let (send, events) = channel();
+        let writer = Arc::new(Mutex::new(None));
+        let configuring = Arc::new(AtomicBool::new(true));
+        let counters = Arc::new(Mutex::new(None));
+        let (address_owned, name_owned) = (address.to_owned(), name.to_owned());
+        let (thread_writer, thread_counters, thread_configuring) =
+            (writer.clone(), counters.clone(), configuring.clone());
+        let thread = std::thread::Builder::new()
+            .name("horizon-net-340".into())
+            .spawn(move || {
+                let result = run_340(
+                    &address_owned,
+                    &name_owned,
+                    &lang,
+                    &send,
+                    &thread_writer,
+                    &thread_configuring,
+                    &thread_counters,
+                );
+                let from_server = result.is_ok();
+                let why = result.unwrap_or_else(|e| e);
+                if let Some(w) = thread_writer.lock().unwrap().take() {
+                    w.shutdown();
+                }
+                let _ = send.send(Event::Disconnected {
+                    reason: why.text,
+                    key: why.key,
+                    from_server,
+                });
+            })
+            .ok();
+        let debug = std::env::var_os("HORIZON_NET_DEBUG").is_some();
+        Self {
+            events,
+            writer,
+            configuring,
+            thread,
+            address: address.to_owned(),
+            name: name.to_owned(),
+            counters,
+            cookies: Cookies::default(),
+            debug,
+            v340: true,
         }
     }
     /// Everything received since the last poll.
@@ -271,8 +324,18 @@ impl Session {
         if self.configuring.load(Ordering::Relaxed) {
             return;
         }
+        let body = if self.v340 {
+            // The backport bridge: only the packets 1.12.2 knows, on the old
+            // wire. Teleport acknowledges were answered by the network thread.
+            let Some(body) = horizon_protocol::v340_bridge::serverbound_340(&packet) else {
+                return;
+            };
+            body
+        } else {
+            packet.encode()
+        };
         if let Some(w) = writer.as_mut()
-            && w.send(&packet.encode()).is_err()
+            && w.send(&body).is_err()
         {
             w.shutdown();
         }
@@ -710,6 +773,166 @@ fn run(
         cookies,
         resources,
     )
+}
+
+/// The protocol-340 (Minecraft 1.12.2) connection: handshake, offline login,
+/// then the play loop through the backport bridge. Ok: the server ended the
+/// session (its reason); Err: the connection failed.
+fn run_340(
+    address: &str,
+    name: &str,
+    lang: &Language,
+    send: &Sender<Event>,
+    shared_writer: &Mutex<Option<ConnWriter>>,
+    configuring: &AtomicBool,
+    shared_counters: &Mutex<Option<Arc<Counters>>>,
+) -> Result<Reason, Reason> {
+    use horizon_protocol::buf::{Codec, Writer as Wire};
+    use horizon_protocol::v340::{self, clientbound};
+    use horizon_protocol::v340_bridge;
+    let Some((host, port)) = parse_address(address) else {
+        return Err(Reason::keyed_arg(
+            "horizon.multiplayer.invalid_address",
+            lang,
+            address,
+        ));
+    };
+    status(send, &tr(lang, "connect.connecting"));
+    let (host, port, mut c) = connect_tcp(&host, port, false, READ_TIMEOUT)
+        .map_err(Reason::plain)?;
+    *shared_counters.lock().unwrap() = Some(c.reader.counters.clone());
+    let e = |e: horizon_protocol::Error| Reason::plain(connection_lost(e, lang));
+    // 1.12.2's handshake: protocol 340, intent 2 (login).
+    c.send(&v340::intention_body(&format!("{host}:{port}"), 2))
+        .map_err(e)?;
+    let mut w = Wire::new();
+    w.varint(0x00);
+    v340::LoginStart::write(&v340::LoginStart { name: name.to_owned() }, &mut w);
+    c.send(&w.data).map_err(e)?;
+    // Set Compression → Login Success (a dashed-string UUID) → Disconnect.
+    let (uuid, user) = loop {
+        let (id, payload) = c.recv().map_err(e)?;
+        let mut r = horizon_protocol::buf::Reader::new(&payload);
+        match id {
+            0x03 => {
+                let sc = v340::SetCompression::read(&mut r).map_err(e)?;
+                c.set_compression(sc.threshold);
+            }
+            0x02 => {
+                let ok = v340::LoginSuccess::read(&mut r).map_err(e)?;
+                break (ok.uuid, ok.username);
+            }
+            0x00 => {
+                let d = v340::Disconnect::read(&mut r).map_err(e)?;
+                return Ok(Reason::plain(json_text(&d.reason)));
+            }
+            0x01 => {
+                return Err(Reason::plain(
+                    "This server demands online-mode encryption, which the \
+                     1.12.2 backport does not support yet",
+                ));
+            }
+            _ => {}
+        }
+    };
+    let uuid = u128::from_str_radix(&uuid.replace(['-'], ""), 16)
+        .unwrap_or_else(|_| offline_uuid(name));
+    // The play state begins; the writer leaves the configuration gate.
+    configuring.store(false, Ordering::Relaxed);
+    let mut settings_sent = false;
+    loop {
+        let (id, payload) = c.recv().map_err(e)?;
+        match id {
+            // Keep-alives are answered on the network thread, like the
+            // modern path.
+            clientbound::KEEP_ALIVE => {
+                let mut r = horizon_protocol::buf::Reader::new(&payload);
+                let Ok(ka) = v340::KeepAlive::read(&mut r) else {
+                    continue;
+                };
+                let mut w = Wire::new();
+                w.varint(v340::serverbound::KEEP_ALIVE);
+                v340::KeepAliveOut::write(&v340::KeepAliveOut { id: ka.id }, &mut w);
+                if let Some(writer) = shared_writer.lock().unwrap().as_mut() {
+                    let _ = writer.send(&w.data);
+                }
+            }
+            clientbound::JOIN_GAME => {
+                let mut r = horizon_protocol::buf::Reader::new(&payload);
+                let Ok(jg) = v340::JoinGame::read(&mut r) else {
+                    continue;
+                };
+                if !settings_sent {
+                    settings_sent = true;
+                    let mut w = Wire::new();
+                    w.varint(v340::serverbound::CLIENT_SETTINGS);
+                    v340::ClientSettings::write(
+                        &v340::ClientSettings {
+                            locale: lang.code.clone(),
+                            view_distance: 8,
+                            chat_mode: 0,
+                            chat_colors: true,
+                            displayed_skin_parts: 127,
+                            main_hand: 1,
+                        },
+                        &mut w,
+                    );
+                    if let Some(writer) = shared_writer.lock().unwrap().as_mut() {
+                        let _ = writer.send(&w.data);
+                    }
+                }
+                // The registries event precedes the login packet: the
+                // dimension type must exist before `enter_remote_dimension`.
+                let _ = send.send(Event::Joined {
+                    registries: v340_bridge::joined_dynamic(&jg),
+                    uuid,
+                    name: user.clone(),
+                });
+                let _ = send.send(Event::Packet(Box::new(play::Clientbound::Login(
+                    v340_bridge::login_26(&jg),
+                ))));
+                let _ = send.send(Event::Packet(Box::new(
+                    play::Clientbound::SetChunkCacheRadius(play::Distance {
+                        distance: jg.view_distance.max(2),
+                    }),
+                )));
+            }
+            clientbound::POSITION_LOOK => {
+                // The teleport is confirmed here, before the game even sees
+                // it: the game's own acknowledge has no 1.12.2 equivalent.
+                if let Some(packet) = v340_bridge::clientbound_26(id, &payload) {
+                    let mut w = Wire::new();
+                    w.varint(v340::serverbound::TELEPORT_CONFIRM);
+                    if let play::Clientbound::PlayerPosition(p) = &packet {
+                        v340::TeleportConfirm::write(
+                            &v340::TeleportConfirm {
+                                teleport_id: p.teleport,
+                            },
+                            &mut w,
+                        );
+                    }
+                    if let Some(writer) = shared_writer.lock().unwrap().as_mut() {
+                        let _ = writer.send(&w.data);
+                    }
+                    let _ = send.send(Event::Packet(Box::new(packet)));
+                }
+            }
+            _ => {
+                let Some(packet) = v340_bridge::clientbound_26(id, &payload) else {
+                    continue;
+                };
+                let _ = send.send(Event::Packet(Box::new(packet)));
+            }
+        }
+    }
+}
+
+/// A 1.12.2 text component JSON's plain text, for disconnect reasons.
+fn json_text(json: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(str::to_owned))
+        .unwrap_or_else(|| json.to_owned())
 }
 
 fn receive_play(
