@@ -824,7 +824,7 @@ fn run_340(
             }
             0x00 => {
                 let d = v340::Disconnect::read(&mut r).map_err(e)?;
-                return Ok(Reason::plain(json_text(&d.reason)));
+                return Ok(Reason::plain(legacy_json_text(&d.reason)));
             }
             0x01 => {
                 return Err(Reason::plain(
