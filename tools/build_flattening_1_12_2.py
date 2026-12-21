@@ -166,11 +166,9 @@ def main() -> None:
                 out.append((candidate, remaining))
 
         renamed = RENAMES.get(name, name)
-        add(name, props)
-        add(renamed, props)
-        # Property-derived splits: the variant (or color) value combines with
-        # the base name, in either order, and the splitting property is then
-        # carried by the 26.3 block name instead of the state.
+        # Property-derived splits first: the variant (or color) value
+        # combines with the base name, and the splitting property is then
+        # carried by the 26.3 block name (granite, oak_planks, red_wool...).
         for key in ("variant", "color", "type", "half"):
             value = props.get(key)
             if not value:
@@ -182,15 +180,20 @@ def main() -> None:
             for v in values:
                 for pattern in (f"{v}_{renamed}", f"{renamed}_{v}", v, f"{v}_{name}", f"{name}_{v}"):
                     add(pattern, remaining)
+        # The plain 1.12.2 name last: it only wins when no split applies.
+        add(name, props)
+        add(renamed, props)
         return out
 
     def best_state(
         candidates: list[tuple[str, dict[str, str]]],
     ) -> tuple[int, dict[str, str]] | None:
-        # Two passes: strict (every shared property agrees), then relaxed
-        # (mismatched properties are dropped — 26.3 renamed or removed some,
-        # e.g. the facing/face split and snowy).
-        for strict in (True, False):
+        # Strict pass first: every 1.12.2 property that survives into a 26.3
+        # state must agree. The relaxed pass only accepts states when the
+        # candidate carries NO properties that 26.3 kept (26.3 renamed or
+        # removed some, e.g. snowy) — never a plain no-overlap match, which
+        # would wrongly prefer the base block over its split variants.
+        for require_overlap in (True, False):
             for name, props in candidates:
                 block = by_name.get(name)
                 if not block:
@@ -198,17 +201,18 @@ def main() -> None:
                 best, best_score = None, -1
                 for state in block["states"]:
                     sp = state.get("properties", {}) or {}
-                    if not props or not [k for k in props if k in sp]:
-                        # Property-less or fully renamed: the plainest state
-                        # is the match.
+                    shared = [k for k in props if k in sp]
+                    if not props:
+                        # Property-less 1.12.2 state: the plainest 26.3 state.
                         count = len(sp)
                         if best is None or count < best_score:
                             best, best_score = state, count
                         continue
-                    shared = [k for k in props if k in sp]
+                    if not shared:
+                        continue
                     score = sum(1 for k in shared if props[k] == sp[k])
                     keys_match = score == len(shared)
-                    if (keys_match or not strict) and score > best_score:
+                    if (keys_match or not require_overlap) and score > best_score:
                         best, best_score = state, score
                 if best is not None:
                     return best
@@ -219,8 +223,18 @@ def main() -> None:
     total = 0
     mapped = 0
     approximated_count = 0
+    # The numeric block id per 1.12.2 name (blocks.csv, dumped from the jar).
+    block_ids: dict[str, int] = {}
+    for row in (DATA / "blocks.csv").read_text().splitlines()[1:]:
+        parts = row.split(",")
+        if len(parts) >= 2:
+            block_ids[parts[1]] = int(parts[0])
+
     for block_name, meta_list in meta_map.items():
         base = block_name.removeprefix("minecraft:")
+        block_id = block_ids.get(base)
+        if block_id is None:
+            continue
         forced = FORCED_PROPS.get(base, {})
         per_meta = {}
         for meta, state_index in enumerate(meta_list):
@@ -253,7 +267,7 @@ def main() -> None:
                     approximated_count += 1
                 per_meta[str(meta)] = chosen["id"]
             if str(meta) in per_meta:
-                flattening[f"{block_name}#{meta}"] = per_meta[str(meta)]
+                flattening[f"{block_id}#{meta}"] = per_meta[str(meta)]
     (DATA / "flattening.json").write_text(json.dumps(flattening, indent=1))
     (DATA / "flattening-unmapped.txt").write_text("\n".join(unmapped))
     print(f"mapped {mapped}/{total} states ({100 * mapped // max(total, 1)}%), {approximated_count} approximated, {len(unmapped)} unmapped")
