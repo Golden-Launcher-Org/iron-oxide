@@ -798,8 +798,8 @@ fn run_340(
         ));
     };
     status(send, &tr(lang, "connect.connecting"));
-    let (host, port, mut c) = connect_tcp(&host, port, false, READ_TIMEOUT)
-        .map_err(Reason::plain)?;
+    let (mut c, host, port) = connect_tcp(&host, port, false, READ_TIMEOUT)
+    .map_err(Reason::plain)?;
     *shared_counters.lock().unwrap() = Some(c.reader.counters.clone());
     let e = |e: horizon_protocol::Error| Reason::plain(connection_lost(e, lang));
     // 1.12.2's handshake: protocol 340, intent 2 (login).
@@ -868,7 +868,7 @@ fn run_340(
                     w.varint(v340::serverbound::CLIENT_SETTINGS);
                     v340::ClientSettings::write(
                         &v340::ClientSettings {
-                            locale: lang.code.clone(),
+                            locale: "en_us".to_owned(),
                             view_distance: 8,
                             chat_mode: 0,
                             chat_colors: true,
@@ -928,7 +928,7 @@ fn run_340(
 }
 
 /// A 1.12.2 text component JSON's plain text, for disconnect reasons.
-fn json_text(json: &str) -> String {
+fn legacy_json_text(json: &str) -> String { {
     serde_json::from_str::<serde_json::Value>(json)
         .ok()
         .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(str::to_owned))
