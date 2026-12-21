@@ -1927,11 +1927,7 @@ pub(super) fn native_hud(
     use horizon_client::extras::Corner;
 
     let [screen_w, screen_h] = [batch.width, batch.height];
-    let held_stack = game
-        .inventory
-        .get(game.selected)
-        .and_then(Option::as_ref)
-        .cloned();
+    let held_stack = game.inventory.get(game.selected).and_then(Option::as_ref).cloned();
     let held_item = held_stack.as_ref().map(|s| s.item.to_string());
     let (fps, min_fps, low_1_pct) = game.native_frame_rate();
     let (lmb_cps, rmb_cps) = game.native_clicks();

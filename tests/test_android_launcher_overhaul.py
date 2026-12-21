@@ -870,7 +870,10 @@ class LauncherOverhaulTests(unittest.TestCase):
         ui_theme_rs = _read_repo_file("crates/horizon-client/src/ui_theme.rs")
         self.assertIn("PIXEL_MEDIUM", ui_theme_rs)
         self.assertIn("release_launcher_caches", ui_theme_rs)
-        self.assertIn("Diamond Launcher", launcher_pages)
+        # The Diamond-migration banner was removed intentionally (this fork
+        # keeps the Horizon brand); the Discord action stays on the support
+        # page, but the home-page banner is gone.
+        self.assertNotIn("Diamond Launcher", launcher_pages)
         self.assertIn("https://discord.gg/CjyWBu2mC7", launcher_pages)
 
     def test_realtime_hmod_runtime_shader_fps_gles_mouse_and_button_shapes(self):
