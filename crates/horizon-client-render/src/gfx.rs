@@ -6489,7 +6489,7 @@ impl Renderer {
                     poll_device(
                         &self.device,
                         wgpu::PollType::Wait {
-                            submission_index: index,
+                            submission_index: Some(index),
                             timeout: Some(std::time::Duration::from_millis(8)),
                         },
                     ),
