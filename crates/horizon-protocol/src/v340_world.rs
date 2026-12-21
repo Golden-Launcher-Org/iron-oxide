@@ -16,6 +16,7 @@ pub struct Backport {
     /// (block id, meta) -> 26.3 BlockStateId.
     flattening: HashMap<(u16, u16), u32>,
     /// 1.12.2 state index -> 26.3 BlockStateId (meta-map resolution).
+    #[allow(dead_code)]
     state_ids: Vec<u32>,
 }
 
@@ -37,7 +38,7 @@ impl Backport {
         // map keys are "block#meta" pairs resolved through meta-map.
         let mut state_ids = vec![0u32; facts["states"].as_array().map_or(0, |a| a.len())];
         if let Some(defaults) = facts["defaults"].as_object() {
-            for (name, id) in defaults {
+            for (_name, id) in defaults {
                 if let Some(id) = id.as_i64()
                     && (0..state_ids.len()).contains(&(id as usize))
                 {
