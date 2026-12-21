@@ -1,0 +1,54 @@
+   Compiling horizon-protocol v0.1.0 (/data/data/com.termux/files/home/Projects/iron-oxide/crates/horizon-protocol)
+warning: unused variable: `name`
+  --> crates/horizon-protocol/src/v340_world.rs:43:18
+   |
+43 |             for (name, id) in defaults {
+   |                  ^^^^ help: if this is intentional, prefix it with an underscore: `_name`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `state_ids` is never read
+  --> crates/horizon-protocol/src/v340_world.rs:19:5
+   |
+15 | pub struct Backport {
+   |            -------- field in this struct
+...
+19 |     state_ids: Vec<u32>,
+   |     ^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `horizon-protocol` (lib test) generated 2 warnings (run `cargo fix --lib -p horizon-protocol --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 39.18s
+     Running unittests src/lib.rs (/data/data/com.termux/files/home/Projects/iron-oxide/target/debug/deps/horizon_protocol-40ddedfece878b06)
+
+running 4 tests
+test v340_world::tests::flattening_loads_and_covers_the_registry ... ok
+test v340_world::tests::colors_split_by_meta ... ok
+test v340_world::tests::stone_variants_flatten_to_their_26_3_blocks ... FAILED
+test v340_world::tests::chunk_decode_produces_section_states ... FAILED
+
+failures:
+
+---- v340_world::tests::stone_variants_flatten_to_their_26_3_blocks stdout ----
+
+thread 'v340_world::tests::stone_variants_flatten_to_their_26_3_blocks' (17648) panicked at crates/horizon-protocol/src/v340_world.rs:133:9:
+assertion `left != right` failed: granite is its own 26.3 block
+  left: 1
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- v340_world::tests::chunk_decode_produces_section_states stdout ----
+
+thread 'v340_world::tests::chunk_decode_produces_section_states' (17645) panicked at crates/horizon-protocol/src/v340_world.rs:166:59:
+called `Result::unwrap()` on an `Err` value: Error("needed 1 bytes, 0 left")
+
+
+failures:
+    v340_world::tests::chunk_decode_produces_section_states
+    v340_world::tests::stone_variants_flatten_to_their_26_3_blocks
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 172 filtered out; finished in 0.24s
+
+error: test failed, to rerun pass `-p horizon-protocol --lib`
+EXIT=101

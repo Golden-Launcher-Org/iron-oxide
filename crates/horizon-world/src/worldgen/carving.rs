@@ -107,10 +107,8 @@ where
         density_context,
     } = inputs;
     let mut deferred = Some((root, surface, preliminary_surface));
-    let mut worker_and_rule: Option<(
-        MaterialConditions<R, MaterialDensitySources<S>>,
-        usize,
-    )> = None;
+    let mut worker_and_rule: Option<(MaterialConditions<R, MaterialDensitySources<S>>, usize)> =
+        None;
     let cx = chunk.position().x.wrapping_shl(4);
     let cz = chunk.position().z.wrapping_shl(4);
     for column in mask.columns() {

@@ -130,7 +130,13 @@ impl<R: RandomSource> CompiledRule<R> {
                 // Compile the predicate before the nested rule, regardless of
                 // whether the predicate will match any subsequent position.
                 let condition = Compiled::compile(if_true, root, context, depth + 1)?;
-                let rule = Box::new(Self::compile(then_run.as_ref(), root, context, depth + 1, nodes)?);
+                let rule = Box::new(Self::compile(
+                    then_run.as_ref(),
+                    root,
+                    context,
+                    depth + 1,
+                    nodes,
+                )?);
                 // Compile both sides first: binding and errors must retain their order.
                 match condition.constant_result() {
                     Some(false) => Self::Empty,

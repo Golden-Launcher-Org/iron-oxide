@@ -59,7 +59,9 @@ impl<S: MaterialSurfaceQueries> MaterialDensitySources<S> {
                 sampled_mask |= bit;
                 let out = &mut self.buffers[buffer];
                 out.resize(volume.size(), 0.0);
-                bound.sampler.sample_volume(&mut self.context, out, volume)?;
+                bound
+                    .sampler
+                    .sample_volume(&mut self.context, out, volume)?;
             }
         } else {
             let mut sampled = vec![false; buf_count];
@@ -71,7 +73,9 @@ impl<S: MaterialSurfaceQueries> MaterialDensitySources<S> {
                 sampled[buffer] = true;
                 let out = &mut self.buffers[buffer];
                 out.resize(volume.size(), 0.0);
-                bound.sampler.sample_volume(&mut self.context, out, volume)?;
+                bound
+                    .sampler
+                    .sample_volume(&mut self.context, out, volume)?;
             }
         }
         Ok(())

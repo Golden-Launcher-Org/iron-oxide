@@ -82,9 +82,7 @@ pub fn encode_into(body: &[u8], threshold: Option<usize>, out: &mut Vec<u8>) -> 
         Some(t) if body.len() < t => {
             let inner_len = body.len() + 1;
             if inner_len > MAX_FRAME {
-                return Err(Error::new(format!(
-                    "packet too large: {inner_len} bytes"
-                )));
+                return Err(Error::new(format!("packet too large: {inner_len} bytes")));
             }
             out.clear();
             out.reserve(inner_len + 3);

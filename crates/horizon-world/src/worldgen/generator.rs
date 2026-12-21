@@ -1627,11 +1627,9 @@ where
         let generation = self.generation();
         worker.timings.noise += lap(&mut clock);
         if !self.identity_end_surface(pos) {
-            worker.surface_biomes.reset(
-                pos,
-                self.settings.level_min_y,
-                self.settings.level_height,
-            );
+            worker
+                .surface_biomes
+                .reset(pos, self.settings.level_min_y, self.settings.level_height);
             build_surface_ref(
                 &mut chunk,
                 &self.rule,

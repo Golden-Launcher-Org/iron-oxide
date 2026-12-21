@@ -271,11 +271,7 @@ where
     build_surface_ref(chunk, &rule, inputs, extensions)
 }
 
-pub(crate) fn build_surface_ref<
-    R: RandomSource,
-    S: MaterialSurfaceQueries,
-    B: TerrainBlockStates,
->(
+pub(crate) fn build_surface_ref<R: RandomSource, S: MaterialSurfaceQueries, B: TerrainBlockStates>(
     chunk: &mut TerrainChunk<'_, B>,
     rule: &MaterialRule,
     inputs: SurfaceInputs<'_, R, S>,
