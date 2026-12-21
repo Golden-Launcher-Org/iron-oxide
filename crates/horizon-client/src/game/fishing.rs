@@ -788,10 +788,8 @@ impl Game<'_> {
         let up = right.cross(forward).normalize_or_zero();
         let s = 0.25;
         let uv = [[r.u0, r.v1], [r.u1, r.v1], [r.u1, r.v0], [r.u0, r.v0]];
-        let range = super::entity_culling::default_range(
-            glam::DVec3::splat(0.25),
-            self.view_scale(),
-        );
+        let range =
+            super::entity_culling::default_range(glam::DVec3::splat(0.25), self.view_scale());
         for p in hooks {
             if !self.entity_in_view(
                 camera,

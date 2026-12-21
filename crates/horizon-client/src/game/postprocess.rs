@@ -22,9 +22,8 @@ impl Game<'_> {
         for (&(x, z), c) in &self.world.chunks {
             if c.lit
                 && !c.postprocess.is_empty()
-                && (-1..=1).all(|dz| {
-                    (-1..=1).all(|dx| self.world.chunks.contains_key(&(x + dx, z + dz)))
-                })
+                && (-1..=1)
+                    .all(|dz| (-1..=1).all(|dx| self.world.chunks.contains_key(&(x + dx, z + dz))))
             {
                 ready[ready_len] = (x, z);
                 ready_len += 1;

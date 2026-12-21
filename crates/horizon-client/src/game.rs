@@ -75,6 +75,8 @@ mod books;
 mod bossbars;
 mod breezes;
 mod brush;
+#[cfg(target_os = "android")]
+mod build_mining;
 mod bundles;
 mod campfire;
 mod campfire_douse;
@@ -196,8 +198,6 @@ mod moving_pistons;
 mod music;
 mod names;
 mod narrator;
-#[cfg(target_os = "android")]
-mod build_mining;
 #[cfg(target_os = "android")]
 mod native_builds;
 #[cfg(target_os = "android")]
@@ -3757,11 +3757,9 @@ impl Game<'_> {
         }
         let spectator = self.spectator();
         let sel = self.selected.min(self.inventory.len().saturating_sub(1));
-        let Some(thrown) = horizon_client::items::take_held_drop(
-            &mut self.inventory[sel],
-            all,
-            spectator,
-        ) else {
+        let Some(thrown) =
+            horizon_client::items::take_held_drop(&mut self.inventory[sel], all, spectator)
+        else {
             return;
         };
         self.player_drop(thrown);
@@ -7032,7 +7030,8 @@ impl Game<'_> {
             [player.position.x, player.position.y, player.position.z],
         );
         if !riding {
-            let pre_wind_vy = if grounded && keys.jump && !player.flying && player.velocity.y > 0.45 {
+            let pre_wind_vy = if grounded && keys.jump && !player.flying && player.velocity.y > 0.45
+            {
                 Some(player.velocity.y)
             } else {
                 None
@@ -10545,8 +10544,7 @@ impl Game<'_> {
                 &mut out,
             );
         }
-        let item_fire_range =
-            entity_culling::default_range(glam::DVec3::splat(0.25), view_scale);
+        let item_fire_range = entity_culling::default_range(glam::DVec3::splat(0.25), view_scale);
         for item in &self.dropped {
             if item.fire_ticks > 0
                 && self.standing_entity_in_view(
@@ -10586,21 +10584,9 @@ impl Game<'_> {
                 let scale = if stand.small { 0.5 } else { 1.0 };
                 let at = stand.render_position(alpha);
                 let (sw, sh) = (0.5 * f64::from(scale), 1.975 * f64::from(scale));
-                let range = entity_culling::default_range(
-                    glam::DVec3::new(sw, sh, sw),
-                    view_scale,
-                );
+                let range = entity_culling::default_range(glam::DVec3::new(sw, sh, sw), view_scale);
                 let pos = entity_culling::at(at);
-                if !self.standing_entity_in_view(
-                    camera,
-                    pos,
-                    pos,
-                    alpha,
-                    sw,
-                    sh,
-                    range,
-                    0.5,
-                ) {
+                if !self.standing_entity_in_view(camera, pos, pos, alpha, sw, sh, range, 0.5) {
                     continue;
                 }
                 horizon_client::fire_render::flames(
@@ -10900,8 +10886,7 @@ impl Game<'_> {
         // Falling blocks use their baked model, including non-cubic shapes.
         if !self.falling.is_empty() {
             self.mark_entity(out.len(), "minecraft:falling_block");
-            let falling_range =
-                entity_culling::default_range(glam::DVec3::splat(0.98), view_scale);
+            let falling_range = entity_culling::default_range(glam::DVec3::splat(0.98), view_scale);
             let falling_range_sq = falling_range * falling_range;
             for f in &self.falling {
                 let rel = glam::DVec3::new(f.position.x, f.position.y, f.position.z) - camera;
@@ -10932,17 +10917,17 @@ impl Game<'_> {
                 let tables = &self.pack.context.tables;
                 let p = f.model_origin(alpha, |state, x, z| tables.offset(state, x, z)) - camera;
                 let o = p.as_vec3();
-            let light = self.world.light(x, y + 1, z);
-            let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
-            let start = out.len();
-            self.block_model_vertices(
-                f.state,
-                horizon_core::random::position_seed(f.start_pos),
-                glam::Mat4::from_translation(o),
-                packed,
-                false,
-                &mut out,
-            );
+                let light = self.world.light(x, y + 1, z);
+                let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
+                let start = out.len();
+                self.block_model_vertices(
+                    f.state,
+                    horizon_core::random::position_seed(f.start_pos),
+                    glam::Mat4::from_translation(o),
+                    packed,
+                    false,
+                    &mut out,
+                );
                 let tint = horizon_client::mobs::render::abgr(tint);
                 for vertex in &mut out[start..] {
                     vertex.color = horizon_client::hud_layout::multiply(vertex.color, tint);
@@ -12373,7 +12358,10 @@ impl Game<'_> {
             .zip(slots)
             .map(|(s, n)| (s.as_ref(), n))
             .collect();
-        equipped.push((self.inventory.get(self.selected).and_then(Option::as_ref), "mainhand"));
+        equipped.push((
+            self.inventory.get(self.selected).and_then(Option::as_ref),
+            "mainhand",
+        ));
         equipped.push((self.offhand.as_ref(), "offhand"));
         for (stack, slot) in equipped {
             let Some(info) = stack.and_then(|s| world_items!(self).get(&s.item)) else {
@@ -16037,7 +16025,10 @@ impl Game<'_> {
                 std::mem::swap(&mut self.offhand, &mut self.inventory[sel]);
                 self.hand_stack_replaced(self.selected);
                 self.hand_stack_replaced(shield::OFFHAND_SLOT);
-                let (offhand, main) = (self.offhand.clone(), self.inventory.get(self.selected).cloned().flatten());
+                let (offhand, main) = (
+                    self.offhand.clone(),
+                    self.inventory.get(self.selected).cloned().flatten(),
+                );
                 self.player_on_equip("offhand", main.as_ref(), offhand.as_ref());
                 self.player_on_equip("mainhand", offhand.as_ref(), main.as_ref());
                 self.using = None;

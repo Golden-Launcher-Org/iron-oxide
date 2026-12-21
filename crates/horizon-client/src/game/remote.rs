@@ -5899,7 +5899,9 @@ impl Game<'_> {
             }
             let mob_team = match listed {
                 Some(t) => board.players_team(&t.name),
-                None => teams.get_or_insert_with(|| self.mob_teams()).of(Who::Mob(m.id)),
+                None => teams
+                    .get_or_insert_with(|| self.mob_teams())
+                    .of(Who::Mob(m.id)),
             };
             if !horizon_client::scoreboard::pushable_by(mob_team, player_team, true) {
                 continue;

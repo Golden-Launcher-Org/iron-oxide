@@ -18,7 +18,11 @@ impl Game<'_> {
             let limit_sq = *block_dist_sq.get_or_insert_with(|| {
                 let h = self.pick_unfiltered()?;
                 let eye = self.aim().map(|(eye, _)| eye).unwrap_or_default();
-                let (dx, dy, dz) = (h.point[0] - eye[0], h.point[1] - eye[1], h.point[2] - eye[2]);
+                let (dx, dy, dz) = (
+                    h.point[0] - eye[0],
+                    h.point[1] - eye[1],
+                    h.point[2] - eye[2],
+                );
                 Some(dx * dx + dy * dy + dz * dz)
             });
             if limit_sq.is_none_or(|b2| distance < 0.0 || b2 > distance * distance) {
@@ -60,7 +64,11 @@ impl Game<'_> {
             let limit_sq = *block_dist_sq.get_or_insert_with(|| {
                 let h = self.pick_unfiltered()?;
                 let eye = self.aim().map(|(eye, _)| eye).unwrap_or_default();
-                let (dx, dy, dz) = (h.point[0] - eye[0], h.point[1] - eye[1], h.point[2] - eye[2]);
+                let (dx, dy, dz) = (
+                    h.point[0] - eye[0],
+                    h.point[1] - eye[1],
+                    h.point[2] - eye[2],
+                );
                 Some(dx * dx + dy * dy + dz * dz)
             });
             if limit_sq.is_none_or(|b2| distance < 0.0 || b2 > distance * distance) {

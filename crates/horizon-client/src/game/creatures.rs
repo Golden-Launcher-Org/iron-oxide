@@ -952,10 +952,11 @@ impl Game<'_> {
             let shared_teams = base.teams;
             // Each mob keeps its snapshot slot all tick; the first slot of an
             // id answers, as a scan would.
-            let mut index = horizon_client::fast_hash::FxHashMap::<u32, u32>::with_capacity_and_hasher(
-                snapshot.len(),
-                Default::default(),
-            );
+            let mut index =
+                horizon_client::fast_hash::FxHashMap::<u32, u32>::with_capacity_and_hasher(
+                    snapshot.len(),
+                    Default::default(),
+                );
             for (i, s) in snapshot.iter().enumerate() {
                 index.entry(s.id).or_insert(i as u32);
             }
@@ -1043,8 +1044,7 @@ impl Game<'_> {
                     let player = w.player;
                     if moved_host {
                         host_player = player;
-                    } else if moved_single_guest
-                        && let Some((_, view_slot)) = single_guest.as_mut()
+                    } else if moved_single_guest && let Some((_, view_slot)) = single_guest.as_mut()
                     {
                         *view_slot = player;
                     }
@@ -1062,9 +1062,7 @@ impl Game<'_> {
                 let player = w.player;
                 if moved_host {
                     host_player = player;
-                } else if moved_single_guest
-                    && let Some((_, view_slot)) = single_guest.as_mut()
-                {
+                } else if moved_single_guest && let Some((_, view_slot)) = single_guest.as_mut() {
                     *view_slot = player;
                 }
                 // A killed mob's body is removed: its effects that act on

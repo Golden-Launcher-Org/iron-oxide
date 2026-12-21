@@ -33,6 +33,20 @@ Overnight session notes. Everything committed; nothing Mojang-owned committed.
   (sections as BE shorts id<<4|meta). 172 tests green including the whole
   existing 26.3 suite.
 
+## Flattening map (the renderer bridge) — complete
+
+`data/1.12.2/flattening.json`: **3,913/3,913 1.12.2 network states mapped to
+26.3 block-state ids** (built by `tools/build_flattening_1_12_2.py` from the
+reflection dumps + Mojang's own 26.3 data-generator registry, generated
+on-device with the pinned server jar under Java 25). The rename table covers
+the vanilla flattening (grass→grass_block, golden_rail→powered_rail,
+silver→light_gray, syringa→lilac, double plants, smooth→polished stone, ...);
+matching is property-based with a strict-then-relaxed pass.
+
+`crates/horizon-protocol/src/v340_world.rs` — the decode bridge: v340 Chunk
+Data → per-section arrays of 26.3 `BlockStateId`s. The existing renderer
+consumes those unchanged.
+
 ## Verified against the official server (on-device)
 
 The pinned server jar runs headless on this device (Java 21, offline mode,

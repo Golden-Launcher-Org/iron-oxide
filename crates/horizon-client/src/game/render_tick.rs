@@ -433,9 +433,7 @@ impl Game<'_> {
             ultrawarm: self.dim == Dim::Nether,
         };
         let skip_ambient_spawns = cfg!(target_os = "android") && self.catchup_tick;
-        if !skip_ambient_spawns
-            && let Some(e) = eye
-        {
+        if !skip_ambient_spawns && let Some(e) = eye {
             let block = [
                 e[0].floor() as i32,
                 e[1].floor() as i32,
@@ -534,9 +532,7 @@ impl Game<'_> {
                 }
             }
         }
-        if !skip_ambient_spawns
-            && let Some(r) = &self.renderer
-        {
+        if !skip_ambient_spawns && let Some(r) = &self.renderer {
             campfire_particles(
                 self.res.animate(),
                 &mut self.particles,

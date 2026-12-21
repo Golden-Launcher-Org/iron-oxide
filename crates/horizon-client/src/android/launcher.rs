@@ -374,6 +374,12 @@ impl Launcher {
     }
 
     fn open(&mut self, events: &ActiveEventLoop) -> Result<()> {
+        // One-tap crash reporting: after a crash, relaunching the app exports
+        // the panic backtrace, OS exit reasons and the diagnostic session to
+        // Android/data/<pkg>/files/crash-reports/ (file-manager visible).
+        if let Some(bundle) = crate::crash_export::auto_export(&self.home) {
+            self.catalog.status = format!("Crash report exported: {bundle}");
+        }
         crate::platform::set_orientation(self.catalog.config.orientation);
         self.configure_screen();
         horizon_client::ui_theme::set_android_dpi(crate::platform::display_density());
