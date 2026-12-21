@@ -928,7 +928,7 @@ fn run_340(
 }
 
 /// A 1.12.2 text component JSON's plain text, for disconnect reasons.
-fn legacy_json_text(json: &str) -> String { {
+fn legacy_json_text(json: &str) -> String {
     serde_json::from_str::<serde_json::Value>(json)
         .ok()
         .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(str::to_owned))
