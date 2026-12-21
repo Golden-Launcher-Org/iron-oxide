@@ -1,5 +1,38 @@
 # SESSION 2 — Infinix Hot 30i launcher crash: investigation report (Phase 1)
 
+## RESOLVED — root cause confirmed from the crash zip the user provided
+
+**Root cause**: `wgpu Device::poll` panics with **"Parent device is lost"**
+(`wgpu-30.0.1/src/backend/wgpu_core.rs:1924`, `handle_error_fatal` → panic)
+when the Infinix Hot 30i's Mali-G57/Unisoc driver resets the GPU device
+during the first non-trivial UI draw after launch. The panic unwinds through
+`android_main` and exits the process — hence the silent close ~1 s after any
+button press (the press triggers the new UI draw; the next `Device::poll`
+hits the lost device). The Galaxy A12's PowerVR driver does not lose the
+device, so it never hits this path.
+
+**The fix** (`crates/horizon-client-render/src/device_poll_safe.rs` +
+guarded call sites in `gfx.rs` and `game.rs`): every renderer-side
+`Device::poll` is wrapped in `catch_unwind`. A device-loss panic now
+**suspends the renderer** (the frame loop's existing `suspended` gate stops
+further GPU work) instead of killing the app; backgrounding and resuming
+recreates the surface. This matches how Horizon already handles Android
+suspend/resume, so no new architecture.
+
+**Evidence** (`crash-1797824258.zip` from the Infinix):
+- `last-rust-panic.txt`: `panicked at wgpu-30.0.1/.../wgpu_core.rs:1924:
+  Error in Device::poll: Validation Error / Caused by: Parent device is
+  lost`, backtrace frame 18 = `android_main`
+- `android-exits.json`: device fingerprint (Infinix X669, aarch64, SDK 31),
+  one exit with `reason_name: exit_self` — the app exited itself through
+  the panic path, no native signal
+- `previous-session.json`: `clean_exit: true`, `phase: launcher` — the
+  diagnostics worker saw a normal exit because the panic unwound cleanly
+
+---
+
+## Original investigation (pre-evidence, kept for reference)
+
 Symptom: on the Infinix Hot 30i (X669, Android 12), pressing **any** launcher
 button closes the app silently ~1 second later. The Galaxy A12 runs the same
 APK fine.

@@ -1595,7 +1595,9 @@ pub(crate) fn mobile_compat_limits_for_arch(
             .min(adapter_limits.max_uniform_buffer_binding_size),
         max_storage_buffer_binding_size: max_storage_cap
             .min(adapter_limits.max_storage_buffer_binding_size),
-        max_vertex_buffers: base.max_vertex_buffers.min(adapter_limits.max_vertex_buffers),
+        max_vertex_buffers: base
+            .max_vertex_buffers
+            .min(adapter_limits.max_vertex_buffers),
         max_buffer_size: max_buffer_cap.min(adapter_limits.max_buffer_size),
         max_vertex_attributes: base
             .max_vertex_attributes
@@ -1636,7 +1638,9 @@ pub(crate) fn mobile_compat_limits_for_arch(
         max_compute_workgroups_per_dimension: base
             .max_compute_workgroups_per_dimension
             .min(adapter_limits.max_compute_workgroups_per_dimension),
-        max_immediate_size: base.max_immediate_size.min(adapter_limits.max_immediate_size),
+        max_immediate_size: base
+            .max_immediate_size
+            .min(adapter_limits.max_immediate_size),
         max_non_sampler_bindings: base
             .max_non_sampler_bindings
             .min(adapter_limits.max_non_sampler_bindings),
@@ -1769,11 +1773,7 @@ fn check_layers(adapter: &wgpu::Adapter, layers: u32) -> Result<u32> {
         layers,
     )?)
 }
-fn check_device_layers(
-    device: &wgpu::Device,
-    adapter: &wgpu::Adapter,
-    layers: u32,
-) -> Result<u32> {
+fn check_device_layers(device: &wgpu::Device, adapter: &wgpu::Adapter, layers: u32) -> Result<u32> {
     Ok(layer_split(
         device.limits().max_texture_array_layers,
         adapter.get_info().backend == wgpu::Backend::Gl,
@@ -2049,7 +2049,10 @@ async fn open_backend(
                 required_limits: compat_limits,
                 ..Default::default()
             };
-            adapter.request_device(&compat_desc).await.map_err(|_| first_err)
+            adapter
+                .request_device(&compat_desc)
+                .await
+                .map_err(|_| first_err)
         }
         Err(e) => Err(e),
     };
@@ -2305,12 +2308,14 @@ impl Renderer {
                 #[cfg(target_os = "android")]
                 {
                     let physical = window.outer_size();
-                    clamped_surface_extent(physical.width, physical.height, max_side).map(|[w, h]| {
-                        let mut presentation = config.clone();
-                        presentation.width = w;
-                        presentation.height = h;
-                        presentation
-                    })
+                    clamped_surface_extent(physical.width, physical.height, max_side).map(
+                        |[w, h]| {
+                            let mut presentation = config.clone();
+                            presentation.width = w;
+                            presentation.height = h;
+                            presentation
+                        },
+                    )
                 }
                 #[cfg(not(target_os = "android"))]
                 {
@@ -4410,7 +4415,10 @@ impl Renderer {
         if previous.suspended {
             return Err("cannot attach a renderer while the window is suspended".into());
         }
-        let _ = crate::device_poll_safe::poll_device(&previous.device, wgpu::PollType::wait_indefinitely());
+        let _ = crate::device_poll_safe::poll_device(
+            &previous.device,
+            wgpu::PollType::wait_indefinitely(),
+        );
         previous.in_flight.clear();
         previous.release_surface();
         self.surface = previous
@@ -6457,7 +6465,7 @@ impl Renderer {
             // Device-loss-safe polls: a Mali-G57/Unisoc driver reset must
             // suspend the renderer, not kill the app (crash log:
             // wgpu "Parent device is lost" in Device::poll).
-            use crate::device_poll_safe::{poll_device, PollOutcome};
+            use crate::device_poll_safe::{PollOutcome, poll_device};
             if matches!(
                 poll_device(&self.device, wgpu::PollType::Poll),
                 PollOutcome::DeviceLost
@@ -7012,7 +7020,8 @@ impl Renderer {
                     &mut self.shadow_boxed,
                 );
                 self.shadow_seen.clear();
-                self.shadow_seen.extend(shadow_visible.iter().map(|s| s.key));
+                self.shadow_seen
+                    .extend(shadow_visible.iter().map(|s| s.key));
                 let seen = &self.shadow_seen;
                 shadow_visible.extend(
                     self.shadow_boxed
@@ -10345,21 +10354,53 @@ mod tests {
         assert!(is_powervr_adapter("PowerVR DXT-48-1536", 0, ""));
         assert!(is_powervr_adapter("IMG CXT-48-1536", 0, ""));
         assert!(is_powervr_adapter("IMG A-Series AXM", 0, ""));
-        assert!(is_conservative_mobile_adapter("PowerVR Rogue GE8320", 0x1010, "imgtec"));
+        assert!(is_conservative_mobile_adapter(
+            "PowerVR Rogue GE8320",
+            0x1010,
+            "imgtec"
+        ));
         assert!(is_conservative_mobile_adapter("Mali-400 MP", 0x13b5, "ARM"));
         assert!(is_conservative_mobile_adapter("Mali-450 MP", 0x13b5, "ARM"));
         assert!(is_conservative_mobile_adapter("Mali-T830", 0x13b5, "ARM"));
         assert!(is_conservative_mobile_adapter("Unisoc T606", 0, "unisoc"));
         assert!(is_conservative_mobile_adapter("SC9863A GPU", 0, "sprd"));
         // Capable Vulkan 1.1+ mobile GPUs must NOT be clamped to compat/downlevel mode.
-        assert!(!is_conservative_mobile_adapter("Mali-G52 MC2", 0x13b5, "ARM"));
-        assert!(!is_conservative_mobile_adapter("Mali-G51 MP4", 0x13b5, "ARM"));
+        assert!(!is_conservative_mobile_adapter(
+            "Mali-G52 MC2",
+            0x13b5,
+            "ARM"
+        ));
+        assert!(!is_conservative_mobile_adapter(
+            "Mali-G51 MP4",
+            0x13b5,
+            "ARM"
+        ));
         assert!(!is_conservative_mobile_adapter("Mali-G31", 0x13b5, "ARM"));
-        assert!(!is_conservative_mobile_adapter("Mali-G57 MC2", 0x13b5, "ARM"));
-        assert!(!is_conservative_mobile_adapter("Mali-G68 MC4", 0x13b5, "ARM"));
-        assert!(!is_conservative_mobile_adapter("Mali-G76 MC4", 0x13b5, "ARM"));
-        assert!(!is_conservative_mobile_adapter("Mali-G78 MP14", 0x13b5, "ARM"));
-        assert!(!is_conservative_mobile_adapter("Adreno (TM) 750", 0x5143, "Qualcomm"));
+        assert!(!is_conservative_mobile_adapter(
+            "Mali-G57 MC2",
+            0x13b5,
+            "ARM"
+        ));
+        assert!(!is_conservative_mobile_adapter(
+            "Mali-G68 MC4",
+            0x13b5,
+            "ARM"
+        ));
+        assert!(!is_conservative_mobile_adapter(
+            "Mali-G76 MC4",
+            0x13b5,
+            "ARM"
+        ));
+        assert!(!is_conservative_mobile_adapter(
+            "Mali-G78 MP14",
+            0x13b5,
+            "ARM"
+        ));
+        assert!(!is_conservative_mobile_adapter(
+            "Adreno (TM) 750",
+            0x5143,
+            "Qualcomm"
+        ));
         assert_eq!(
             backend_order(GraphicsApi::Auto, "android", false),
             [wgpu::Backends::VULKAN, wgpu::Backends::GL]

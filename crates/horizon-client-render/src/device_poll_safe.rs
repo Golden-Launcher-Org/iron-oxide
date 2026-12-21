@@ -10,7 +10,7 @@
 //! `suspended`, which the frame loop already respects (it stops rendering
 //! until the surface is recreated), so the app stays alive instead of dying.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use wgpu::PollType;
 
 /// The outcome of a guarded poll.
